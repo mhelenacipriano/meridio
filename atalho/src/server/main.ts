@@ -4,6 +4,7 @@
 //
 // Env: SERPAPI_KEY, SEARCHAPI_KEY (optional fallback), ATALHO_DB (default atalho.db),
 //      ATALHO_PROVIDER=mock (offline data), ATALHO_CONFIG, ATALHO_MONTHLY_CREDITS,
+//      HOST (default 127.0.0.1), ATALHO_API_TOKEN (required when HOST is not loopback),
 //      PORT, ATALHO_ADMIN=1 (enables POST /api/discover), ATALHO_SCHEDULER=0 (disables the timer)
 
 import { serve } from './api';
@@ -43,8 +44,15 @@ async function main() {
     return;
   }
   const port = Number(process.env.PORT ?? 8787);
-  serve(d, port, { allowAdmin: process.env.ATALHO_ADMIN === '1' });
-  console.log(`[atalho] API on http://127.0.0.1:${port}`);
+  const host = process.env.HOST ?? '127.0.0.1';
+  const token = process.env.ATALHO_API_TOKEN || null;
+  // Reachable from outside this machine: refuse to run without a token, since
+  // some endpoints spend API credits and others change preferences.
+  if (!['127.0.0.1', 'localhost', '::1'].includes(host) && !token) {
+    throw new Error(`HOST=${host} exposes the API; set ATALHO_API_TOKEN (e.g. openssl rand -hex 32)`);
+  }
+  serve(d, port, { allowAdmin: process.env.ATALHO_ADMIN === '1', token }, host);
+  console.log(`[atalho] API on http://${host}:${port}${token ? ' (token required)' : ''}`);
   if (process.env.ATALHO_SCHEDULER !== '0') {
     const tick = () => d.runCycle().then((s) => console.log('[atalho] cycle', JSON.stringify(s))).catch((e) => console.error('[atalho] cycle failed', e));
     tick();

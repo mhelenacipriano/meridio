@@ -8,7 +8,11 @@
 //   GET  /api/meta                 regions, airports, windows (for the UI)
 //   GET  /api/notifications
 //   POST /api/discover             run one cycle now (internal)
+//   GET  /healthz                  liveness, no auth
+//
+// When a token is configured, every /api request needs `Authorization: Bearer <token>`.
 
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { RegionId, TripType, UserPrefs, WindowMonths } from '../shared/types';
 import type { Discovery } from './discovery';
@@ -28,12 +32,29 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
 }
 
-export function handler(d: Discovery, opts: { allowAdmin: boolean }) {
+export interface ApiOptions {
+  allowAdmin: boolean;
+  /** Shared secret; when set, /api requests must send `Authorization: Bearer <token>`. */
+  token?: string | null;
+}
+
+const digest = (s: string) => createHash('sha256').update(s).digest();
+
+/** Constant-time check of an `Authorization: Bearer …` header against the token. */
+export function authorized(header: string | undefined, token: string | null | undefined): boolean {
+  if (!token) return true;
+  const m = /^Bearer (.+)$/.exec(header ?? '');
+  return !!m && timingSafeEqual(digest(m[1]), digest(token));
+}
+
+export function handler(d: Discovery, opts: ApiOptions) {
   let running: Promise<unknown> | null = null;
   return async (req: IncomingMessage, res: ServerResponse) => {
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
       const p = url.pathname;
+      if (p === '/healthz') return send(res, 200, { ok: true });
+      if (!authorized(req.headers.authorization, opts.token)) return send(res, 401, { error: 'unauthorized' });
       if (req.method === 'GET' && p === '/api/feed') {
         const q = url.searchParams;
         const region = (REGIONS.includes(q.get('region') as RegionId) ? q.get('region') : 'europe') as RegionId;
@@ -90,8 +111,8 @@ export function handler(d: Discovery, opts: { allowAdmin: boolean }) {
   };
 }
 
-export function serve(d: Discovery, port: number, opts: { allowAdmin: boolean }) {
+export function serve(d: Discovery, port: number, opts: ApiOptions, host = '127.0.0.1') {
   const server = createServer(handler(d, opts));
-  server.listen(port, '127.0.0.1');
+  server.listen(port, host);
   return server;
 }

@@ -58,9 +58,68 @@ SERPAPI_KEY=... npm run serve
 | `ATALHO_DB` | SQLite file (default `atalho.db`). |
 | `ATALHO_SCHEDULER=0` | `serve` without the background cycle. |
 | `ATALHO_ADMIN=1` | Enables `POST /api/discover` to trigger a cycle. |
-| `PORT` | API port (default 8787; it listens on 127.0.0.1). |
+| `PORT` | API port (default 8787). |
+| `HOST` | Bind address (default 127.0.0.1). Any other value requires `ATALHO_API_TOKEN`. |
+| `ATALHO_API_TOKEN` | Shared secret: every `/api` request must send `Authorization: Bearer <token>`. `/healthz` stays open. |
 
 Keys are read only from the environment, never from config files.
+
+## Deploy (Vercel + Fly.io)
+
+The web app is static and goes on Vercel. The API needs a persistent disk and runs the
+discovery timer, so it goes on Fly.io. The browser never talks to Fly directly: it calls the
+Vercel function `api/proxy.ts`, which adds the token. Production builds route calls through it
+(`.env.production` sets `VITE_API_PROXY=1`).
+
+### 1. API on Fly.io
+
+Install the CLI (https://fly.io/docs/flyctl/install/) and sign in:
+
+```bash
+fly auth login
+```
+
+Pick a unique app name and put it in `fly.toml` (`app = "..."`). Then, from `atalho/`:
+
+```bash
+fly apps create your-app-name
+```
+
+```bash
+fly volumes create atalho_data --region gru --size 1 -a your-app-name
+```
+
+```bash
+fly secrets set -a your-app-name SERPAPI_KEY=your-serpapi-key ATALHO_API_TOKEN=$(openssl rand -hex 32) ATALHO_MONTHLY_CREDITS=your-plan-searches
+```
+
+```bash
+fly deploy
+```
+
+Check it at `https://your-app-name.fly.dev/healthz`. Note the token you set; Vercel needs the
+same value. If you lost it, set a new one with `fly secrets set`.
+
+### 2. Web app on Vercel
+
+1. **Add New → Project**, import this repository.
+2. **Root Directory:** `atalho`. Build settings come from `vercel.json`.
+3. **Environment Variables:**
+   - `ATALHO_API_URL` = `https://your-app-name.fly.dev`
+   - `ATALHO_API_TOKEN` = the token from step 1
+4. Deploy. Vercel redeploys on every push; the production URL follows your production branch.
+
+### 3. Automatic API deploys (GitHub Actions)
+
+`.github/workflows/atalho-api.yml` runs the type check and tests on every push and pull
+request that touches `atalho/`, and deploys the API on pushes to `main`. To turn deploys on:
+
+```bash
+fly tokens create deploy -a your-app-name
+```
+
+Add the output as the repository secret `FLY_API_TOKEN` (**Settings → Secrets and variables
+→ Actions**). Without it, the workflow tests and skips the deploy.
 
 ## Configuration
 

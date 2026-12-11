@@ -1,0 +1,12 @@
+export const brl = (n: number) => 'R$ ' + Math.round(n).toLocaleString('pt-BR');
+export const num = (n: number) => Math.round(n).toLocaleString('pt-BR');
+export const dur = (m: number) => `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, '0')}m`;
+export function ago(iso: string | null): string {
+  if (!iso) return 'not yet';
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 6e4));
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+}
+export const clock = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '—');
+export const longDate = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });

@@ -1,0 +1,97 @@
+// Minimal JSON API on node:http. Routes:
+//   GET  /api/feed?region=europe&airports=GRU,GIG|any&window=6&trip=round_trip&sep=1
+//   POST /api/feed/retry?region=&airports=   try another source (recovery pool)
+//   GET  /api/deals/:id            deal card + A/B/C comparison
+//   POST /api/deals/:id/recheck    re-price before booking
+//   GET  /api/health               budget, performance, gaps (internal)
+//   GET  /api/prefs  PUT /api/prefs
+//   GET  /api/meta                 regions, airports, windows (for the UI)
+//   GET  /api/notifications
+//   POST /api/discover             run one cycle now (internal)
+
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { RegionId, TripType, UserPrefs, WindowMonths } from '../shared/types';
+import type { Discovery } from './discovery';
+import { dealDetail, feed, health, recheck } from './views';
+
+const REGIONS: RegionId[] = ['europe', 'north_america', 'south_america', 'asia', 'africa', 'oceania', 'brazil_domestic'];
+const TRIPS: TripType[] = ['one_way', 'round_trip', 'multi_city', 'open_jaw'];
+
+function send(res: ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+}
+
+export function handler(d: Discovery, opts: { allowAdmin: boolean }) {
+  let running: Promise<unknown> | null = null;
+  return async (req: IncomingMessage, res: ServerResponse) => {
+    try {
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const p = url.pathname;
+      if (req.method === 'GET' && p === '/api/feed') {
+        const q = url.searchParams;
+        const region = (REGIONS.includes(q.get('region') as RegionId) ? q.get('region') : 'europe') as RegionId;
+        const w = Number(q.get('window'));
+        const window = (d.cfg.windows.includes(w as WindowMonths) ? w : 6) as WindowMonths;
+        const trip = (TRIPS.includes(q.get('trip') as TripType) ? q.get('trip') : 'round_trip') as TripType;
+        const ap = q.get('airports');
+        const airports = !ap || ap === 'any' ? 'any' : ap.split(',').filter((x) => /^[A-Z]{3}$/.test(x));
+        return send(res, 200, feed(d, { region, airports, window, trip, separateTickets: q.get('sep') !== '0' }));
+      }
+      if (req.method === 'POST' && p === '/api/feed/retry') {
+        const q = url.searchParams;
+        const region = (REGIONS.includes(q.get('region') as RegionId) ? q.get('region') : 'europe') as RegionId;
+        const ap = q.get('airports');
+        const airports = !ap || ap === 'any' ? 'any' : ap.split(',').filter((x) => /^[A-Z]{3}$/.test(x));
+        return send(res, 200, await d.retryScope(region, airports));
+      }
+      const m = p.match(/^\/api\/deals\/([a-f0-9]+)(\/recheck)?$/);
+      if (m && req.method === 'GET' && !m[2]) {
+        const out = dealDetail(d, m[1]);
+        return out ? send(res, 200, out) : send(res, 404, { error: 'not found' });
+      }
+      if (m && req.method === 'POST' && m[2]) {
+        const out = await recheck(d, m[1]);
+        return out ? send(res, 200, out) : send(res, 404, { error: 'not found' });
+      }
+      if (req.method === 'GET' && p === '/api/health') return send(res, 200, health(d));
+      if (req.method === 'GET' && p === '/api/notifications') return send(res, 200, d.store.notifications());
+      if (req.method === 'GET' && p === '/api/prefs') return send(res, 200, d.prefs());
+      if (req.method === 'PUT' && p === '/api/prefs') {
+        const body = (await readJson(req)) as Partial<UserPrefs>;
+        const next = { ...d.prefs(), ...body };
+        d.store.setPrefs(next);
+        return send(res, 200, next);
+      }
+      if (req.method === 'GET' && p === '/api/meta') {
+        return send(res, 200, {
+          regions: d.cfg.regions.map((r) => ({ id: r.id, name: r.name })),
+          airports: d.cfg.brAirports.filter((a) => a.enabled).map((a) => ({ code: a.code, city: a.city, tier: a.tier })),
+          windows: d.cfg.windows,
+          providers: d.hub.providerIds(),
+        });
+      }
+      if (req.method === 'POST' && p === '/api/discover') {
+        if (!opts.allowAdmin) return send(res, 403, { error: 'admin endpoints disabled' });
+        if (running) return send(res, 409, { error: 'a cycle is already running' });
+        running = d.runCycle();
+        try { return send(res, 200, await running); } finally { running = null; }
+      }
+      send(res, 404, { error: 'not found' });
+    } catch (e) {
+      send(res, 500, { error: (e as Error).message });
+    }
+  };
+}
+
+export function serve(d: Discovery, port: number, opts: { allowAdmin: boolean }) {
+  const server = createServer(handler(d, opts));
+  server.listen(port, '127.0.0.1');
+  return server;
+}

@@ -89,16 +89,22 @@ fly apps create your-app-name
 fly volumes create atalho_data --region gru --size 1 -a your-app-name
 ```
 
+Generate a token and keep it somewhere safe (Vercel needs the same value):
+
 ```bash
-fly secrets set -a your-app-name SERPAPI_KEY=your-serpapi-key ATALHO_API_TOKEN=$(openssl rand -hex 32) ATALHO_MONTHLY_CREDITS=your-plan-searches
+openssl rand -hex 32
+```
+
+```bash
+fly secrets set -a your-app-name SERPAPI_KEY=your-serpapi-key ATALHO_API_TOKEN=the-token ATALHO_MONTHLY_CREDITS=your-plan-searches
 ```
 
 ```bash
 fly deploy
 ```
 
-Check it at `https://your-app-name.fly.dev/healthz`. Note the token you set; Vercel needs the
-same value. If you lost it, set a new one with `fly secrets set`.
+Check it at `https://your-app-name.fly.dev/healthz`. If you lose the token, set a new one with
+`fly secrets set` and update it in Vercel.
 
 ### 2. Web app on Vercel
 

@@ -307,6 +307,28 @@ export class Store {
     });
   }
 
+  /**
+   * Deletes everything the offline mock providers produced: fares, candidates,
+   * deals and their alerts, cached answers, gap records, and the searches and
+   * credits they were charged. Run when the live providers take over, so demo
+   * data never shows as real fares or uses up the month's budget.
+   */
+  purgeMockData(): { deals: number; candidates: number; observations: number; searches: number } {
+    const MOCK = "provider LIKE 'mock%'";
+    return this.tx(() => {
+      const mockDeals = `SELECT d.id FROM deals d JOIN candidates c ON c.id = d.candidate_id WHERE c.${MOCK}`;
+      this.db.prepare(`DELETE FROM notifications WHERE deal_id IN (${mockDeals})`).run();
+      const deals = Number(this.db.prepare(`DELETE FROM deals WHERE id IN (${mockDeals})`).run().changes);
+      const candidates = Number(this.db.prepare(`DELETE FROM candidates WHERE ${MOCK}`).run().changes);
+      const observations = Number(this.db.prepare(`DELETE FROM price_observations WHERE ${MOCK}`).run().changes);
+      this.db.prepare(`DELETE FROM credit_ledger WHERE search_id IN (SELECT id FROM search_log WHERE ${MOCK})`).run();
+      const searches = Number(this.db.prepare(`DELETE FROM search_log WHERE ${MOCK}`).run().changes);
+      this.db.prepare(`DELETE FROM query_cache WHERE ${MOCK}`).run();
+      this.db.prepare(`DELETE FROM gaps WHERE ${MOCK}`).run();
+      return { deals, candidates, observations, searches };
+    });
+  }
+
   tx<T>(fn: () => T): T {
     this.db.exec('BEGIN');
     try {

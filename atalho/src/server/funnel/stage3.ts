@@ -72,7 +72,7 @@ export async function runStage3(
     const options = r.items[0]?.options ?? [];
     if (!options.length) return null;
     const o = best(options);
-    return { segments: o.segments, price: o.price, provider: r.provider ?? 'unknown', source: 'google_flights' };
+    return { segments: o.segments, price: o.price, provider: r.provider ?? 'unknown', source: 'google_flights', returnDate: q.kind === 'round_trip' ? returnDate : undefined };
   };
 
   // A — conventional: one ticket to the destination. If the cheapest fare

@@ -127,6 +127,46 @@ export interface SelfTransferRisk {
   detail: string;
 }
 
+/** One ticket to buy: its route and travel dates (a return date when it's a round-trip ticket). */
+export interface BookingOut {
+  ticket: number;
+  from: string;
+  to: string;
+  departDate: string;
+  returnDate: string | null;
+}
+
+/** One way to buy a ticket: a seller (airline or agency) and its price. */
+export interface BookingOffer {
+  seller: string;
+  airline: boolean;
+  /** Fare for all passengers, before any bag fees. */
+  price: number;
+  title: string | null;
+  flights: string[];
+  /** The seller's page with this itinerary filled in: POST postData to url when it's set, otherwise open url. */
+  request: { url: string; postData: string | null } | null;
+  /** together: the whole ticket. departing/returning: the seller sells each direction separately. */
+  part: 'together' | 'departing' | 'returning';
+}
+
+export interface TicketBooking {
+  ticket: number;
+  from: string;
+  to: string;
+  departDate: string;
+  returnDate: string | null;
+  /** The return flight the offers are for (round trips). */
+  returnLegs: LegOut[];
+  offers: BookingOffer[];
+  /** Why there are no offers, when there are none. */
+  message: string | null;
+}
+
+export type BookingResponse =
+  | { state: 'ok'; tickets: TicketBooking[]; credits: number }
+  | { state: 'unavailable'; message: string };
+
 export interface StrategyResult {
   kind: StrategyKind;
   letter: 'A' | 'B' | 'C' | 'B+C';
@@ -134,8 +174,11 @@ export interface StrategyResult {
   path: string;
   tickets: number;
   separateTickets: boolean;
+  /** Outbound legs. On a round trip the return flight is picked when booking. */
   legs: LegOut[];
   connections: ConnectionOut[];
+  /** Missing on deals saved before tickets carried dates. */
+  bookings?: BookingOut[];
   costs: CostLine[];
   /** Cash cost: everything you pay. Excludes the risk allowance. */
   total: number;

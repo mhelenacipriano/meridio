@@ -3,6 +3,7 @@
 //   POST /api/feed/retry?region=&airports=   try another source (recovery pool)
 //   GET  /api/deals/:id            deal card + A/B/C comparison
 //   POST /api/deals/:id/recheck    re-price before booking
+//   POST /api/deals/:id/booking?strategy=<kind>   who sells it, with links (spends searches)
 //   POST /api/gateways/:code/check?airports=   full price for a fare seen in discovery
 //   GET  /api/health               budget, performance, gaps (internal)
 //   GET  /api/prefs  PUT /api/prefs
@@ -17,6 +18,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { RegionId, TripType, UserPrefs, WindowMonths } from '../shared/types';
 import type { Discovery } from './discovery';
+import { bookingOptions } from './booking';
 import { dealDetail, feed, health, recheck } from './views';
 
 const REGIONS: RegionId[] = ['europe', 'north_america', 'south_america', 'asia', 'africa', 'oceania', 'brazil_domestic'];
@@ -78,6 +80,11 @@ export function handler(d: Discovery, opts: ApiOptions) {
         const ap = url.searchParams.get('airports');
         const airports = !ap || ap === 'any' ? 'any' : ap.split(',').filter((x) => /^[A-Z]{3}$/.test(x));
         return send(res, 200, await d.checkFare(gw[1], airports));
+      }
+      const bk = p.match(/^\/api\/deals\/([a-f0-9]+)\/booking$/);
+      if (bk && req.method === 'POST') {
+        const out = await bookingOptions(d, bk[1], url.searchParams.get('strategy') ?? 'conventional');
+        return out ? send(res, 200, out) : send(res, 404, { error: 'not found' });
       }
       const m = p.match(/^\/api\/deals\/([a-f0-9]+)(\/recheck)?$/);
       if (m && req.method === 'GET' && !m[2]) {

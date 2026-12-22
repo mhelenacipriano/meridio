@@ -11,3 +11,11 @@ export function ago(iso: string | null): string {
 }
 export const clock = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '—');
 export const longDate = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+/** Google Flights search for the same trip type and dates we priced (round trip when there's a return date). */
+export function flightsLink(b: { from: string; to: string; departDate: string; returnDate?: string | null }) {
+  const q = b.returnDate
+    ? `Flights from ${b.from} to ${b.to} on ${b.departDate} through ${b.returnDate}`
+    : `Flights from ${b.from} to ${b.to} on ${b.departDate} one way`;
+  return `https://www.google.com/travel/flights?q=${encodeURIComponent(q)}`;
+}

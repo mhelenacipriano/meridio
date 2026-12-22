@@ -227,7 +227,7 @@ export function DealScreen({ id }: { id: string }) {
             <span style={{ color: 'var(--color-neutral-700)' }}>Prices checked {ago(comp.checkedAt)}</span>
           </div>
           <div className="row" style={{ marginTop: 8 }}>
-            <button className="btn btn-secondary" onClick={recheck} disabled={checking}>{checking ? 'Checking prices…' : 'Check current price'}</button>
+            <button className="btn btn-secondary" onClick={recheck} disabled={checking} aria-busy={checking}>{checking ? 'Checking prices…' : 'Check current price'}</button>
             <button className="btn btn-ghost" aria-pressed={saved} onClick={() => setSaved(toggleSaved(id))}>{saved ? 'Saved ✓' : 'Save deal'}</button>
           </div>
         </div>

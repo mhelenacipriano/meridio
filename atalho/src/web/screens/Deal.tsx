@@ -53,7 +53,7 @@ function Strategy({ s, comp, open, onToggle }: { s: StrategyResult; comp: Compar
         <span className="route-total">{brl(s.total)}</span>
         <span className="route-vs">
           {baseline ? <span className="meta">Baseline</span>
-            : s.savingsVsConventional > 0 ? <span className="saving saving-under" data-deal={s.best}>Save {brl(s.savingsVsConventional)}</span>
+            : s.savingsVsConventional > 0 ? <span className="saving saving-under" data-red={s.best}>Save {brl(s.savingsVsConventional)}</span>
               : <span className="meta">{s.savingsVsConventional ? `${brl(-s.savingsVsConventional)} more` : 'same price'}</span>}
           {s.best && <span className="meta">best value</span>}
         </span>

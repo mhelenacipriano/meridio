@@ -8,7 +8,9 @@
   --graphite: #54585f;
   --control: #7d8187;
   --rule: #d9dad4;
-  --signal: #c5280e; /* only for a fare below its usual price */
+  --signal: #c5280e; /* a fare below its usual price, and whatever is selected */
+  --shade: #fbe2dc; /* behind selected things */
+  --on-shade: #a3200a;
   --amber: #7a5300; /* separate tickets and risk */
   --amber-tint: #f7efd9;
   --float: 0 16px 40px rgb(20 22 27 / 0.16);
@@ -54,14 +56,14 @@ s { text-decoration-thickness: 1px; }
 .linkbtn:disabled, .line-check:disabled { opacity: 0.6; cursor: default; }
 
 /* segmented choices: the chosen one is ink with a line under it */
-.seg { display: flex; flex-wrap: wrap; column-gap: 18px; }
+.seg { display: flex; flex-wrap: wrap; column-gap: 2px; margin-left: -10px; }
 .seg-opt {
-  position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0; border: 0; border-bottom: 2px solid transparent;
+  position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent;
   background: none; color: var(--graphite); font-size: 14px; white-space: nowrap; cursor: pointer;
 }
 .seg-opt:hover { color: var(--ink); }
 .seg-opt input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
-.seg-opt:has(input:checked), .seg-opt[aria-pressed='true'] { color: var(--ink); font-weight: 700; border-bottom-color: var(--ink); }
+.seg-opt:has(input:checked), .seg-opt[aria-pressed='true'] { background: var(--shade); color: var(--on-shade); font-weight: 700; border-bottom-color: var(--signal); }
 .seg-opt:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 @media (max-width: 860px) {

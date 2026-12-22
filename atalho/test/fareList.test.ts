@@ -4,7 +4,7 @@ import { byDestination, filterFares, flightOrigins, NO_FILTER } from '../src/web
 
 const fare = (code: string, city: string, country: string, price: number, pctBelow: number, stops = 1): FareRow => ({
   key: code, code, city, country, from: 'GRU', origins: ['GRU'], departDate: '2027-01-20', returnDate: '2027-01-27', tripType: 'round_trip',
-  price, baseline: Math.round(price / (1 - pctBelow)), usualSource: 'provider', pctBelow, stops, durationMin: 600, dealId: null, separateTickets: false, seenAt: '2026-12-11T12:00:00.000Z',
+  price, baseline: Math.round(price / (1 - pctBelow)), usualSource: 'provider', pctBelow, stops, durationMin: 600, dealId: null, separateTickets: false, seenAt: '2026-12-11T12:00:00.000Z', cached: false, link: null,
 });
 const fares = [fare('CDG', 'Paris', 'France', 5200, 0.3), fare('LIS', 'Lisbon', 'Portugal', 3000, 0.1, 0), fare('ZRH', 'Zürich', 'Switzerland', 4100, -0.05)];
 const codes = (x: Partial<typeof NO_FILTER>) => filterFares(fares, { ...NO_FILTER, ...x }, 0.2).map((f) => f.code);
@@ -37,5 +37,12 @@ describe('one row per destination', () => {
     expect(flightOrigins({ from: 'GRU', origins: ['GRU', 'REC'] }, ['REC'])).toEqual(['GRU']);
     expect(flightOrigins({ from: null, origins: ['GIG', 'REC', 'BEL'] }, ['REC', 'GIG'])).toEqual(['GIG', 'REC']);
     expect(flightOrigins({ from: null, origins: ['GIG', 'REC'] }, 'any')).toEqual(['GIG', 'REC']);
+  });
+});
+
+describe('cached leads', () => {
+  it('are never counted as deals', () => {
+    const lead = { ...fare('LIS', 'Lisbon', 'Portugal', 2000, 0.5), cached: true };
+    expect(filterFares([lead], { ...NO_FILTER, dealsOnly: true }, 0.2)).toEqual([]);
   });
 });

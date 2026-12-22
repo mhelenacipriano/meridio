@@ -32,7 +32,8 @@ export function byDestination(list: FareRow[]): { code: string; fares: FareRow[]
   return [...groups].map(([code, fares]) => ({ code, fares }));
 }
 
-export const isDeal = (f: FareRow, minPctBelow: number) => f.pctBelow >= minPctBelow;
+/** A cached lead is never called a deal until it has been confirmed. */
+export const isDeal = (f: FareRow, minPctBelow: number) => !f.cached && f.pctBelow >= minPctBelow;
 
 export function filterFares(fares: FareRow[], x: FareListFilter, minPctBelow: number): FareRow[] {
   const q = plain(x.search.trim());

@@ -144,6 +144,10 @@ export const defaults = {
   funnel: {
     /** Departure airports combined into one comma-separated explore query. */
     exploreDepartureGroupSize: 4,
+    /** Regions where the user's own airports are explored one at a time, so each fare names its airport… */
+    ownAirportRegions: ['europe'] as string[],
+    /** …for at most this many of them (each is one more search per refresh). */
+    maxOwnAirports: 4,
     /** Stage 2: minimum anomaly (share below baseline) to promote to Stage 3. */
     promoteMinPctBelow: 0.2,
     /** Stage 2: at most this many promotions per bucket per cycle. */
@@ -325,6 +329,13 @@ export const defaults = {
 
   scheduler: {
     intervalMinutes: 360,
+  },
+
+  /** Second opinion on one trip (needs OMKAR_API_KEY). */
+  skyscanner: {
+    /** Omkar Cloud's free plan. */
+    monthlyCalls: 1000,
+    cacheHours: 6,
   },
 
   providers: {

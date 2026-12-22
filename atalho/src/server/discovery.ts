@@ -14,6 +14,8 @@ import { enabledAirports, planStage1, runStage1, toObservation, type Stage1Resul
 import { runStage2, toCandidate } from './funnel/stage2';
 import { runStage3 } from './funnel/stage3';
 import { ProviderHub } from './providers/hub';
+import type { SkyscannerCompare } from './compare/skyscanner';
+import { isFresh } from './funnel/gateways';
 import type { FlightProvider } from './providers/types';
 import { periodOf, type CandidateRow, type DealRow, type ObservationRow, type Store } from './store/db';
 import type { FareObservation } from './providers/types';
@@ -40,6 +42,8 @@ export class Discovery {
   readonly budget: Budget;
   readonly hub: ProviderHub;
   private checking = new Map<string, Promise<CheckFareResult>>();
+  /** Set when a Skyscanner key is configured. */
+  skyscanner: SkyscannerCompare | null = null;
 
   constructor(
     readonly cfg: Config,
@@ -80,7 +84,8 @@ export class Discovery {
     // Stage 1.
     const lookback = new Date(Date.parse(start) - 30 * 864e5).toISOString();
     const pausedSet = new Set(this.store.gaps().filter((g) => g.status === 'paused').map((g) => `${g.airport}|${g.region}`));
-    const plan = planStage1(cfg, start, yieldLookup(cfg, this.store, lookback), (o, r) => pausedSet.has(`${o}|${r}`));
+    const plan = planStage1(cfg, start, yieldLookup(cfg, this.store, lookback), (o, r) => pausedSet.has(`${o}|${r}`),
+      { ownAirports: prefs.anyBrazilianAirport ? [] : prefs.homeAirports, freeProviders: this.hub.freeProviders('deals') });
     const s1 = await runStage1(cfg, this.store, this.hub, this.budget, plan, start);
 
     // Coverage gaps: an empty response is a coverage signal, never "no flights".
@@ -208,7 +213,7 @@ export class Discovery {
     const today = now.slice(0, 10);
     const since = new Date(Date.parse(now) - 7 * 864e5).toISOString();
     const seen = this.store.observationsSince(since)
-      .filter((o) => o.dest === dest && o.tripType === this.cfg.discoveryTripType && o.departDate >= today && sameDates(o)
+      .filter((o) => o.dest === dest && o.tripType === this.cfg.discoveryTripType && o.departDate >= today && sameDates(o) && isFresh(o, now)
         && departsWithin(o.departDate, now, this.cfg.windows, window) && fits(o));
     if (!seen.length) return { state: 'unavailable', message: 'This fare is no longer in our recent scans. Try another one.' };
     const o = seen.reduce((a, b) => (b.price < a.price ? b : a));

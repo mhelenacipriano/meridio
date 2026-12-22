@@ -5,6 +5,7 @@
 //   POST /api/deals/:id/recheck    re-price before booking
 //   POST /api/deals/:id/booking?strategy=<kind>   who sells it, with links (spends searches)
 //   POST /api/gateways/:code/check?airports=&window=[&depart=&return=]   full price for a fare seen in discovery
+//   POST /api/compare?from=&to=&depart=&return=   Skyscanner's price for one round trip
 //   GET  /api/health               budget, performance, gaps (internal)
 //   GET  /api/prefs  PUT /api/prefs
 //   GET  /api/meta                 regions, airports, windows (for the UI)
@@ -98,6 +99,17 @@ export function handler(d: Discovery, opts: ApiOptions) {
         const out = await recheck(d, m[1]);
         return out ? send(res, 200, out) : send(res, 404, { error: 'not found' });
       }
+      if (req.method === 'POST' && p === '/api/compare') {
+        if (!d.skyscanner) return send(res, 404, { error: 'not found' });
+        const q = url.searchParams;
+        const [from, to, departDate, returnDate] = ['from', 'to', 'depart', 'return'].map((k) => q.get(k) ?? '');
+        const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+        // Lookups are limited, so only ask about trips the app could actually be showing.
+        if (!d.airports().includes(from) || !/^[A-Z]{3}$/.test(to) || !isDate(departDate) || !isDate(returnDate) || departDate < d.clock().slice(0, 10) || returnDate < departDate) {
+          return send(res, 400, { error: 'bad trip' });
+        }
+        return send(res, 200, await d.skyscanner.compare({ from, to, departDate, returnDate }));
+      }
       if (req.method === 'GET' && p === '/api/health') return send(res, 200, health(d));
       if (req.method === 'GET' && p === '/api/notifications') return send(res, 200, d.store.notifications());
       if (req.method === 'GET' && p === '/api/prefs') return send(res, 200, d.prefs());
@@ -115,6 +127,7 @@ export function handler(d: Discovery, opts: ApiOptions) {
           tripType: d.cfg.discoveryTripType,
           minPctBelow: d.cfg.feed.minPctBelow,
           providers: d.hub.providerIds(),
+          compare: !!d.skyscanner,
         });
       }
       if (req.method === 'POST' && p === '/api/discover') {

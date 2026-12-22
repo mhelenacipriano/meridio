@@ -62,6 +62,8 @@ export interface FareObservation {
   stops: number | null;
   durationMin: number | null;
   airline: string | null;
+  /** The source's own page for this fare, when it gives one. */
+  link?: string | null;
 }
 
 export interface Segment {
@@ -112,16 +114,18 @@ export interface ProviderResponse<T> {
 export interface FlightProvider {
   readonly id: string;
   readonly engines: ReadonlySet<Engine>;
+  /** Costs no search credits; used only when asked for by name, never as a fallback. */
+  readonly free?: boolean;
   explore?(q: ExploreQuery): Promise<ProviderResponse<FareObservation>>;
   deals?(q: DealsQuery): Promise<ProviderResponse<FareObservation>>;
   flights?(q: FlightsQuery): Promise<ProviderResponse<FlightsResult>>;
 }
 
 /** Fetch-like function, injectable for tests. */
-export type HttpGet = (url: string, timeoutMs: number) => Promise<{ status: number; json: () => Promise<unknown> }>;
+export type HttpGet = (url: string, timeoutMs: number, headers?: Record<string, string>) => Promise<{ status: number; json: () => Promise<unknown> }>;
 
-export const defaultHttpGet: HttpGet = async (url, timeoutMs) => {
-  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+export const defaultHttpGet: HttpGet = async (url, timeoutMs, headers) => {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers });
   return { status: res.status, json: () => res.json() };
 };
 

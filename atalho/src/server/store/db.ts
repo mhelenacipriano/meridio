@@ -177,6 +177,8 @@ const MIGRATIONS: string[] = [
     read INTEGER NOT NULL DEFAULT 0
   );
   `,
+  // 2 — the source's own link for a fare
+  `ALTER TABLE price_observations ADD COLUMN link TEXT;`,
 ];
 
 export interface SearchLogEntry {
@@ -218,6 +220,7 @@ export interface ObservationRow {
   durationMin: number | null;
   provider: string;
   engine: Engine;
+  link?: string | null;
 }
 
 export interface CandidateRow {
@@ -428,32 +431,37 @@ export class Store {
     return this.db.prepare('SELECT * FROM search_log WHERE at >= ? ORDER BY at, id').all(sinceIso) as Row[];
   }
 
+  /** Calls to a provider this month that it bills (failed ones aren't). */
+  billedCalls(provider: string, period: string): number {
+    return Number((this.db.prepare("SELECT COUNT(*) n FROM search_log WHERE provider = ? AND period = ? AND status != 'error'").get(provider, period) as Row).n);
+  }
+
   lastSearch(cacheKey: string): Row | undefined {
     return this.db.prepare('SELECT * FROM search_log WHERE cache_key = ? ORDER BY at DESC, id DESC LIMIT 1').get(cacheKey) as Row | undefined;
   }
 
   // ------------------------------------------------------------ observations
   addObservations(rows: ObservationRow[]) {
-    const st = this.db.prepare(`INSERT INTO price_observations (observed_at, origin, origins, dest, dest_name, country, region, window_months, trip_type, depart_date, return_date, price, typical, stops, duration_min, provider, engine)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const st = this.db.prepare(`INSERT INTO price_observations (observed_at, origin, origins, dest, dest_name, country, region, window_months, trip_type, depart_date, return_date, price, typical, stops, duration_min, provider, engine, link)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     this.tx(() => {
       for (const o of rows) {
         st.run(o.observedAt, o.origin, o.origins.join(','), o.dest, o.destName, o.country, o.region, o.windowMonths, o.tripType,
-          o.departDate, o.returnDate, o.price, o.typical, o.stops, o.durationMin, o.provider, o.engine);
+          o.departDate, o.returnDate, o.price, o.typical, o.stops, o.durationMin, o.provider, o.engine, o.link ?? null);
       }
     });
   }
 
   /** Prices for one destination, optionally narrowed to an origin, excluding the current cycle. */
   routePrices(dest: string, tripType: TripType, sinceIso: string, beforeIso: string, origin?: string | null): number[] {
-    const sql = `SELECT price FROM price_observations WHERE dest = ? AND trip_type = ? AND observed_at >= ? AND observed_at < ?` + (origin ? ' AND (origin = ? OR origins LIKE ?)' : '');
+    const sql = `SELECT price FROM price_observations WHERE dest = ? AND trip_type = ? AND observed_at >= ? AND observed_at < ? AND provider != 'travelpayouts'` + (origin ? ' AND (origin = ? OR origins LIKE ?)' : '');
     const args: (string | number)[] = [dest, tripType, sinceIso, beforeIso];
     if (origin) args.push(origin, `%${origin}%`);
     return (this.db.prepare(sql).all(...args) as Row[]).map((r) => r.price);
   }
 
   regionPrices(region: RegionId, tripType: TripType, windowMonths: WindowMonths, sinceIso: string, beforeIso: string): number[] {
-    return (this.db.prepare('SELECT price FROM price_observations WHERE region = ? AND trip_type = ? AND window_months = ? AND observed_at >= ? AND observed_at < ?')
+    return (this.db.prepare('SELECT price FROM price_observations WHERE region = ? AND trip_type = ? AND window_months = ? AND observed_at >= ? AND observed_at < ? AND provider != \'travelpayouts\'')
       .all(region, tripType, windowMonths, sinceIso, beforeIso) as Row[]).map((r) => r.price);
   }
 
@@ -465,7 +473,7 @@ export class Store {
       observedAt: r.observed_at, origin: r.origin, origins: String(r.origins).split(','), dest: r.dest, destName: r.dest_name,
       country: r.country, region: r.region, windowMonths: r.window_months, tripType: r.trip_type, departDate: r.depart_date,
       returnDate: r.return_date, price: r.price, typical: r.typical, stops: r.stops, durationMin: r.duration_min,
-      provider: r.provider, engine: r.engine,
+      provider: r.provider, engine: r.engine, link: r.link ?? null,
     }));
   }
 

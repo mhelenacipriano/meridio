@@ -38,7 +38,8 @@ function Strategy({ s, comp }: { s: StrategyResult; comp: ComparisonOut }) {
       );
     }
   });
-  const cashCosts = s.costs.filter((c) => c.cash);
+  // Deals checked earlier may still carry an empty bag line.
+  const cashCosts = s.costs.filter((c) => c.cash && !(c.kind === 'baggage' && !c.amount));
   const risk = s.costs.find((c) => !c.cash);
   return (
     <article className="strat" data-best={s.best} aria-label={`Option ${s.letter}: ${s.title}`}>
@@ -91,7 +92,7 @@ function Strategy({ s, comp }: { s: StrategyResult; comp: ComparisonOut }) {
           <div className="panel">
             <div className="panel-title">One ticket, fully protected</div>
             <div><strong>Delays:</strong> if a leg is late, the airline rebooks you at no cost.</div>
-            <div><strong>Bags:</strong> checked once, collected at {comp.destination.city}.</div>
+            <div><strong>Bags:</strong> not included. One you add is checked through to {comp.destination.city}.</div>
           </div>
         )}
       </div>
@@ -223,7 +224,7 @@ export function DealScreen({ id }: { id: string }) {
             <span><strong>{longDate(comp.departDate)}</strong> outbound</span>
             {comp.returnDate && <span><strong>{longDate(comp.returnDate)}</strong> return</span>}
             <span>{comp.passengers} adult{comp.passengers > 1 ? 's' : ''}</span>
-            <span>{comp.checkedBags ? `${comp.checkedBags} checked bag${comp.checkedBags > 1 ? 's' : ''} (23 kg)` : 'Cabin bag only'}</span>
+            <span>Bags not included</span>
             <span style={{ color: 'var(--color-neutral-700)' }}>Prices checked {ago(comp.checkedAt)}</span>
           </div>
           <div className="row" style={{ marginTop: 8 }}>

@@ -36,7 +36,7 @@ async function run(d: Discovery, dealId: string, kind: string): Promise<BookingR
     const meta: CallMeta = { stage: 'stage3', origins: [b.from], region: c.region, dest: b.to, windowMonths: c.windowMonths, candidateId: c.id, account: c.bucket };
     const q: FlightsQuery = {
       kind: b.returnDate ? 'round_trip' : 'one_way', legs: [{ from: [b.from], to: [b.to], date: b.departDate }],
-      returnDate: b.returnDate ?? undefined, bags: prefs.checkedBags, adults: prefs.passengers, currency: d.cfg.currency,
+      returnDate: b.returnDate ?? undefined, bags: 0, adults: prefs.passengers, currency: d.cfg.currency,
     };
     const step = async (query: FlightsQuery) => {
       const r = await d.hub.flights(query, meta);

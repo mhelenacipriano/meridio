@@ -1,7 +1,8 @@
 // Total-trip cost comparison: A conventional, B cheap gateway + onward,
 // C domestic positioning (and B+C). Pure functions; unit-tested.
 //
-// Money: total = fares + baggage + airport transfers + overnight hotels (cash).
+// Money: total = fares + airport transfers + overnight hotels (cash). Bags are
+// never part of it: most fares here are sold without one.
 // Ranking: effectiveTotal = total + connection-risk allowance + value of time.
 // Separate-ticket connections are always labeled and carry their risks.
 
@@ -47,10 +48,6 @@ export function transferBetween(cfg: Config, a: string, b: string): { cost: numb
   return t ? { cost: t[0], minutes: t[1] } : { cost: 450, minutes: 120 }; // unknown pair: conservative default
 }
 
-export function bagPolicy(cfg: Config, carrier: string) {
-  return cfg.costing.baggage[carrier] ?? cfg.costing.baggage.default;
-}
-
 export function missProbability(cfg: Config, bufferMin: number, minSafe: number): number {
   const r = cfg.costing.risk;
   const extra = bufferMin - minSafe;
@@ -94,7 +91,7 @@ function connectionsOf(cfg: Config, ctx: CompareContext, tickets: TicketIn[]) {
       minSafeMinutes: minSafe,
       note: self
         ? `${xfer ? `Change airports (${where}). ` : ''}Collect bags, exit, re-check for ticket ${flat[i + 1].ticket}.${overnight ? ` ${fmtDur(gap)} wait.` : ''}`
-        : `${xfer ? `Change airports (${where}). ` : ''}Protected. Bags checked through.`,
+        : `${xfer ? `Change airports (${where}). ` : ''}Protected. Any checked bag goes through.`,
     });
   }
   return { flat, conns };
@@ -129,21 +126,6 @@ export function evaluateStrategy(cfg: Config, ctx: CompareContext, s: StrategyIn
     kind: 'fare', label: 'Fares', cash: true, amount: fares,
     note: s.tickets.length === 1 ? '1 ticket' : s.tickets.map((t) => `${t.segments[0].carrierName || t.segments[0].carrier} ${brl(t.price)}`).join(' + '),
   });
-
-  // Baggage, per ticket (per direction for round trips).
-  let bags = 0;
-  const bagNotes: string[] = [];
-  for (const t of s.tickets) {
-    const carrier = t.segments[0].carrier;
-    const pol = bagPolicy(cfg, carrier);
-    const domestic = t.segments.every((g) => ctx.countryOf(g.from) === 'BR' && ctx.countryOf(g.to) === 'BR');
-    const applies = pol.lowCost || (cfg.costing.domesticOnlyBagCarriers.includes(carrier) ? domestic : true);
-    if (!applies) continue;
-    const perDir = ctx.checkedBags > 0 ? pol.checkedFee * ctx.checkedBags : pol.cabinFee;
-    const fee = perDir * pax * dirs;
-    if (fee > 0) { bags += fee; bagNotes.push(`${t.segments[0].carrierName || carrier} ${ctx.checkedBags > 0 ? `${ctx.checkedBags}×checked` : 'cabin'}`); }
-  }
-  costs.push({ kind: 'baggage', label: 'Baggage', cash: true, amount: bags, note: bags ? bagNotes.join(', ') : ctx.checkedBags ? 'included' : 'cabin only' });
 
   // Airport transfers.
   let transfers = 0;
@@ -185,7 +167,7 @@ export function evaluateStrategy(cfg: Config, ctx: CompareContext, s: StrategyIn
   riskCost = Math.round(riskCost);
   if (riskCost > 0) costs.push({ kind: 'risk', label: 'Missed-connection allowance', cash: false, amount: riskCost, note: 'expected cost, not charged' });
 
-  const total = Math.round(fares + bags + transfers + hotel);
+  const total = Math.round(fares + transfers + hotel);
   const flying = flat.reduce((x, f) => x + f.seg.durationMin, 0);
   const ground = conns.reduce((x, c) => x + Math.max(0, c.minutes), 0);
   const doorToDoorMin = flying + ground + cfg.costing.doorBufferMinutes;

@@ -18,7 +18,9 @@ export function cheapEntries(cfg: Config, store: Store, now: string, opts: { ori
   const trip = cfg.discoveryTripType;
   const all = store.observationsSince(history, 'europe').filter((o) => o.tripType === trip);
   const fits = (o: { origin: string | null; origins: string[] }) => !opts.origins || opts.origins.some((x) => o.origin === x || (!o.origin && o.origins.includes(x)));
-  const current = all.filter((o) => o.observedAt >= week && fits(o));
+  const today = now.slice(0, 10);
+  // Only fares you can still fly.
+  const current = all.filter((o) => o.observedAt >= week && o.departDate >= today && fits(o));
   if (!current.length) return [];
   const monitored = new Map(store.gateways().map((g) => [g.code, g.source]));
   const regional = median(current.map((o) => o.price));
@@ -43,6 +45,11 @@ export function cheapEntries(cfg: Config, store: Store, now: string, opts: { ori
       pctBelow: 1 - o.price / own,
       deltaVsLastWeek: lastWeek.length ? o.price - Math.min(...lastWeek) : null,
       monitored: source ?? 'unmonitored',
+      departDate: o.departDate,
+      returnDate: o.returnDate,
+      tripType: o.tripType,
+      dealId: null,
+      dealPrice: null,
     });
   }
   return out.sort((a, b) => a.price - b.price).slice(0, opts.limit ?? 5);

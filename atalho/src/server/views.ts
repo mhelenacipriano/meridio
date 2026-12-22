@@ -4,6 +4,7 @@ import type {
   DealCard, DealTag, FeedResponse, GapOut, HealthResponse, RegionId, StrategyResult, TripType, UserPrefs, WindowMonths,
 } from '../shared/types';
 import { countryName } from '../shared/countries';
+import { dateRange } from '../shared/dates';
 import { periodBounds } from './budget/allocator';
 import { metrics } from './coverage/metrics';
 import type { Discovery } from './discovery';
@@ -16,16 +17,6 @@ export interface FeedFilters {
   window: WindowMonths;
   trip: TripType;
   separateTickets: boolean;
-}
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-export function dateRange(a: string, b?: string | null): string {
-  const d = (s: string) => ({ d: Number(s.slice(8, 10)), m: MONTHS[Number(s.slice(5, 7)) - 1], y: s.slice(0, 4) });
-  const x = d(a);
-  if (!b) return `${x.d} ${x.m} ${x.y}`;
-  const y = d(b);
-  if (x.y !== y.y) return `${x.d} ${x.m} ${x.y}–${y.d} ${y.m} ${y.y}`;
-  return x.m === y.m ? `${x.d}–${y.d} ${y.m} ${y.y}` : `${x.d} ${x.m}–${y.d} ${y.m} ${y.y}`;
 }
 
 /** Strategy the card shows: best overall, or the best protected one when separate tickets are off. */
@@ -62,17 +53,12 @@ export function toCard(d: Discovery, deal: DealRow, c: CandidateRow, s: Strategy
   };
 }
 
-export function feed(d: Discovery, f: FeedFilters): FeedResponse & { notice: string | null } {
+/** Feed cards for a set of filters: one per destination, cheapest first-checked. */
+function feedCards(d: Discovery, f: FeedFilters, notice: string | null): DealCard[] {
   const now = d.clock();
   const today = now.slice(0, 10);
   const prefs = d.prefs();
   const sel = f.airports === 'any' ? null : new Set(f.airports);
-  const discovered = new Set([d.cfg.discoveryTripType]);
-  const notice = discovered.has(f.trip as 'round_trip') ? null
-    : f.trip === 'one_way' || f.trip === 'round_trip'
-      ? `${f.trip === 'one_way' ? 'One-way' : 'Round-trip'} discovery is off; showing ${d.cfg.discoveryTripType.replace('_', '-')} deals.`
-      : `${f.trip === 'open_jaw' ? 'Open-jaw' : 'Multi-city'} trips are quoted per deal (open a deal to price one). Showing round-trip deals.`;
-
   const minChecked = new Date(Date.parse(now) - d.cfg.feed.maxAgeHours * 3600e3).toISOString();
   const byDest = new Map<string, DealCard>();
   for (const deal of d.store.deals('live')) {
@@ -90,7 +76,19 @@ export function feed(d: Discovery, f: FeedFilters): FeedResponse & { notice: str
     const cur = byDest.get(c.dest);
     if (!cur || card.price < cur.price || (card.price === cur.price && card.checkedAt > cur.checkedAt)) byDest.set(c.dest, card);
   }
-  const cards = [...byDest.values()];
+  return [...byDest.values()];
+}
+
+export function feed(d: Discovery, f: FeedFilters): FeedResponse & { notice: string | null } {
+  const now = d.clock();
+  const sel = f.airports === 'any' ? null : new Set(f.airports);
+  const discovered = new Set([d.cfg.discoveryTripType]);
+  const notice = discovered.has(f.trip as 'round_trip') ? null
+    : f.trip === 'one_way' || f.trip === 'round_trip'
+      ? `${f.trip === 'one_way' ? 'One-way' : 'Round-trip'} discovery is off; showing ${d.cfg.discoveryTripType.replace('_', '-')} deals.`
+      : `${f.trip === 'open_jaw' ? 'Open-jaw' : 'Multi-city'} trips are quoted per deal (open a deal to price one). Showing round-trip deals.`;
+
+  const cards = feedCards(d, f, notice);
   cards.sort((a, b) => (b.typical - b.price) / b.typical - (a.typical - a.price) / a.typical);
 
   // Coverage of what the user is looking at: latest Stage 1 result for that scope.
@@ -103,7 +101,17 @@ export function feed(d: Discovery, f: FeedFilters): FeedResponse & { notice: str
   return {
     region: f.region,
     deals: cards,
-    gateways: f.region === 'europe' ? cheapEntries(d.cfg, d.store, now, { origins: sel ? [...sel] : undefined }) : [],
+    gateways: f.region === 'europe'
+      ? cheapEntries(d.cfg, d.store, now, { origins: sel ? [...sel] : undefined }).map((g) => {
+        const deal = d.liveDealFor(g.code);
+        return { ...g, dealId: deal?.id ?? null, dealPrice: deal?.bestTotal ?? null };
+      })
+      : [],
+    // How many more destinations wider filters would show (for "show more" hints).
+    more: {
+      anyAirport: sel ? Math.max(0, feedCards(d, { ...f, airports: 'any' }, notice).length - cards.length) : 0,
+      window12: f.window < 12 ? Math.max(0, feedCards(d, { ...f, window: 12 }, notice).length - cards.length) : 0,
+    },
     updatedAt: updated,
     coverage: {
       status: last ? (last.status as FeedResponse['coverage']['status']) : 'unknown',

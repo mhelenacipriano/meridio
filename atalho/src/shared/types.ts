@@ -67,12 +67,20 @@ export interface GatewayEntry {
   pctBelow: number;
   deltaVsLastWeek: number | null;
   monitored: 'seed' | 'promoted' | 'unmonitored';
+  departDate: string;
+  returnDate: string | null;
+  tripType: TripType;
+  /** A live, fully checked deal to this airport, if there is one, and its total price. */
+  dealId: string | null;
+  dealPrice: number | null;
 }
 
 export interface FeedResponse {
   region: RegionId;
   deals: DealCard[];
   gateways: GatewayEntry[];
+  /** Extra destinations the feed would show with wider filters. */
+  more: { anyAirport: number; window12: number };
   updatedAt: string | null;
   /** Coverage of the scope the user is looking at. Never "no flights". */
   coverage: { status: ResultStatus | 'unknown'; lastChecked: string | null; provider: string | null; alternativeProviders: number };

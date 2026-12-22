@@ -29,16 +29,16 @@ export function App() {
   return (
     <div className="page">
       <nav className="nav topnav" aria-label="Main">
-        <div className="nav-brand brand"><span className="brand-mark" aria-hidden />Atalho{internal && <span className="tag tag-neutral">Internal</span>}</div>
+        <a className="nav-brand brand" href="#/" style={{ textDecoration: 'none', color: 'inherit' }}><span className="brand-mark" aria-hidden />Atalho{internal && <span className="tag tag-neutral">Internal</span>}</a>
         <a href="#/" aria-current={cur('feed')}>Deals</a>
-        <a href="#/alerts" aria-current={cur('alerts')}>Alerts</a>
         <a href="#/saved" aria-current={cur('saved')}>Saved</a>
-        <a href="#/health" aria-current={cur('health')}>Health</a>
+        <a href="#/alerts" aria-current={cur('alerts')}>Alerts</a>
       </nav>
       <nav className="mnav" aria-label="Main">
-        <span className="brand-mark" aria-hidden />Atalho
-        <a href="#/saved">Saved</a>
-        <a href="#/alerts">Alerts</a>
+        <a className="mnav-brand" href="#/"><span className="brand-mark" aria-hidden />Atalho</a>
+        <a href="#/" aria-current={cur('feed')}>Deals</a>
+        <a href="#/saved" aria-current={cur('saved')}>Saved</a>
+        <a href="#/alerts" aria-current={cur('alerts')}>Alerts</a>
       </nav>
       <main>
         {route.name === 'feed' && <FeedScreen />}
@@ -47,6 +47,10 @@ export function App() {
         {route.name === 'alerts' && <Alerts />}
         {route.name === 'saved' && <Saved />}
       </main>
+      <footer className="foot">
+        <span>Atalho finds fares well below their usual price. Prices can change until you book.</span>
+        <a href="#/health" aria-current={cur('health')}>Discovery status</a>
+      </footer>
     </div>
   );
 }

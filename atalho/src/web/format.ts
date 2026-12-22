@@ -1,4 +1,5 @@
-export const brl = (n: number) => 'R$ ' + Math.round(n).toLocaleString('pt-BR');
+// Non-breaking space: a price never splits across lines.
+export const brl = (n: number) => 'R$\u00a0' + Math.round(n).toLocaleString('pt-BR');
 export const num = (n: number) => Math.round(n).toLocaleString('pt-BR');
 export const dur = (m: number) => `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, '0')}m`;
 export function ago(iso: string | null): string {

@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { dateRange, nightsBetween } from '../shared/dates';
 import type { CompareResponse, FareRow, WindowMonths } from '../shared/types';
 import { api } from './client';
-import { byDestination, filterFares, flightOrigins, isDeal, NO_FILTER, type FareListFilter, type FareSort } from './fares';
+import { byDestination, filterFares, flightOrigins, isDeal, NO_FILTER, usualOf, type FareListFilter, type FareSort } from './fares';
 import { ago, brl, dur, flightsLink } from './format';
+import { Chevron, Saving, Was } from './ui';
 
 const PAGE = 30;
 
@@ -11,12 +12,6 @@ const flight = (f: FareRow) => [
   f.separateTickets ? 'Separate tickets' : f.stops === 0 ? 'Direct' : f.stops != null ? `${f.stops} stop${f.stops > 1 ? 's' : ''}` : null,
   f.durationMin ? dur(f.durationMin) : null,
 ].filter(Boolean).join(' · ') || '—';
-
-function compared(f: FareRow, region: string) {
-  const n = Math.round(f.pctBelow * 100);
-  const than = f.usualSource === 'region' ? ` ${region} average` : ' usual';
-  return n > 0 ? `${n}% below${than}` : n < 0 ? `${-n}% above${than}` : `about${than}`;
-}
 
 interface Context { region: string; minPctBelow: number; airports: string[] | 'any'; window: WindowMonths; compare: boolean }
 
@@ -36,13 +31,22 @@ function Skyscanner({ from, lookup }: { from: string; lookup: Lookup }) {
   );
 }
 
-function Versus({ f, region, minPctBelow }: { f: FareRow } & Pick<Context, 'region' | 'minPctBelow'>) {
+function Price({ f }: { f: FareRow }) {
+  return (
+    <span className="fare-price">
+      <Was price={f.price} baseline={f.baseline} usual={usualOf(f.usualSource)} />
+      <span className="price">{brl(f.price)}</span>
+    </span>
+  );
+}
+
+function Versus({ f, minPctBelow }: { f: FareRow } & Pick<Context, 'minPctBelow'>) {
   const deal = isDeal(f, minPctBelow);
-  return <span className="fare-vs"><span className={deal ? 'fare-deal' : ''}>{compared(f, region)}{deal ? ' · deal' : ''}</span></span>;
+  return <span className="fare-vs"><Saving price={f.price} baseline={f.baseline} usual={usualOf(f.usualSource)} deal={deal} />{deal && <span className="sr-only">, a deal</span>}</span>;
 }
 
 /** One fare inside an open destination, with its own ways to check it. */
-function FareLine({ f, city, region, minPctBelow, airports, window: months, compare }: { f: FareRow; city: string } & Context) {
+function FareLine({ f, city, minPctBelow, airports, window: months, compare }: { f: FareRow; city: string } & Context) {
   const [state, setState] = useState<{ kind: 'idle' } | { kind: 'checking' } | { kind: 'error'; message: string }>({ kind: 'idle' });
   const origins = flightOrigins(f, airports);
   const dates = dateRange(f.departDate, f.returnDate);
@@ -71,24 +75,25 @@ function FareLine({ f, city, region, minPctBelow, airports, window: months, comp
     <li className="line">
       <span className="line-from">
         <strong>{f.from ?? f.origins.join(' / ')}</strong>
-        {!f.from && <span>One of these; our scan didn't say which</span>}
+        {!f.from && <small>One of these; our scan didn't say which</small>}
       </span>
-      <span className="line-when">{dates}<span>{[f.returnDate && `${nightsBetween(f.departDate, f.returnDate)} nights`, flight(f)].filter(Boolean).join(' · ')}</span></span>
-      <span className="line-vs"><Versus f={f} region={region} minPctBelow={minPctBelow} /><span>{f.dealId ? `checked ${ago(f.seenAt)}` : f.cached ? 'Aviasales cache, up to 2 days old: confirm it' : `seen ${ago(f.seenAt)}`}</span></span>
-      <span className="fare-price">{brl(f.price)}<small>{f.dealId ? 'total' : f.tripType === 'one_way' ? 'one-way' : 'round trip'}</small></span>
+      <span className="line-when">{dates}<small>{[f.returnDate && `${nightsBetween(f.departDate, f.returnDate)} nights`, flight(f)].filter(Boolean).join(' · ')}</small></span>
+      <span className="line-seen">{f.dealId ? `checked ${ago(f.seenAt)}` : f.cached ? 'Aviasales cache, up to 2 days old: confirm it' : `seen ${ago(f.seenAt)}`}<small>{f.dealId ? 'total' : f.tripType === 'one_way' ? 'one-way' : 'round trip'}</small></span>
       <span className="line-actions">
         {f.dealId
-          ? <a className="btn btn-primary" href={`#/deal/${f.dealId}`}>Open checked trip</a>
-          : <button className="btn btn-primary" onClick={check} disabled={state.kind === 'checking'} aria-busy={state.kind === 'checking'}>{state.kind === 'checking' ? 'Checking…' : 'Check full price'}</button>}
-        {f.link && <a className="line-link" href={f.link} target="_blank" rel="noreferrer">Open on Aviasales ↗</a>}
+          ? <a className="line-check" href={`#/deal/${f.dealId}`}>Open checked trip</a>
+          : <button className="line-check" onClick={check} disabled={state.kind === 'checking'} aria-busy={state.kind === 'checking'}>{state.kind === 'checking' ? 'Checking…' : 'Check full price'}</button>}
+        {f.link && <a className="line-link" href={f.link} target="_blank" rel="noreferrer">Aviasales ↗</a>}
         {origins.map((from) => (
           <a key={from} className="line-link" target="_blank" rel="noreferrer" aria-label={`Check ${city} from ${from}, ${dates}, on Google Flights`}
-            href={flightsLink({ from, to: f.code, departDate: f.departDate, returnDate: f.returnDate })}>Google Flights from {from} ↗</a>
+            href={flightsLink({ from, to: f.code, departDate: f.departDate, returnDate: f.returnDate })}>Google Flights{origins.length > 1 ? ` from ${from}` : ''} ↗</a>
         ))}
         {compare && f.returnDate && origins.map((from) => (
-          <button key={from} className="linkbtn" disabled={lookups[from]?.kind === 'loading'} onClick={() => ask(from)}>Compare on Skyscanner from {from}</button>
+          <button key={from} className="linkbtn" disabled={lookups[from]?.kind === 'loading'} onClick={() => ask(from)}>Compare on Skyscanner{origins.length > 1 ? ` from ${from}` : ''}</button>
         ))}
       </span>
+      <Versus f={f} minPctBelow={minPctBelow} />
+      <Price f={f} />
       {state.kind === 'error' && <div className="notice notice-error line-error" role="alert">{state.message}</div>}
       {Object.entries(lookups).map(([from, lookup]) => <Skyscanner key={from} from={from} lookup={lookup} />)}
     </li>
@@ -97,10 +102,11 @@ function FareLine({ f, city, region, minPctBelow, airports, window: months, comp
 
 /** Every fare for the chosen region, one row per destination, with its own search, filters and order. */
 export function FareList({ fares, ...ctx }: { fares: FareRow[] } & Context) {
-  const { region, minPctBelow } = ctx;
+  const { minPctBelow } = ctx;
   const [filter, setFilter] = useState<FareListFilter>(NO_FILTER);
   const [shown, setShown] = useState(PAGE);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [toolsOpen, setToolsOpen] = useState(false);
   const set = (p: Partial<FareListFilter>) => { setFilter({ ...filter, ...p }); setShown(PAGE); };
   const toggle = (code: string) => { const next = new Set(open); if (!next.delete(code)) next.add(code); setOpen(next); };
   const countries = [...new Set(fares.map((f) => f.country).filter(Boolean))].sort();
@@ -110,7 +116,9 @@ export function FareList({ fares, ...ctx }: { fares: FareRow[] } & Context) {
 
   return (
     <>
-      <div className="tools">
+      {/* Phones keep the search and filters folded away until asked for. */}
+      <button className="linkbtn tools-toggle" aria-expanded={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}>{toolsOpen ? 'Hide search and filters' : 'Search, sort, filter'}</button>
+      <div className="tools" data-open={toolsOpen}>
         <label className="tool tool-search">Destination
           <input type="search" placeholder="Search city, country or code" value={filter.search} onChange={(e) => set({ search: e.target.value })} />
         </label>
@@ -126,7 +134,7 @@ export function FareList({ fares, ...ctx }: { fares: FareRow[] } & Context) {
             <option value="discount">Biggest discount</option>
           </select>
         </label>
-        <label className="tool tool-price">Max price (R$)
+        <label className="tool tool-half">Max price (R$)
           <input type="number" inputMode="numeric" min="0" step="100" placeholder="Any" value={filter.maxPrice ?? ''}
             onChange={(e) => set({ maxPrice: e.target.value === '' ? null : Number(e.target.value) })} />
         </label>
@@ -144,7 +152,7 @@ export function FareList({ fares, ...ctx }: { fares: FareRow[] } & Context) {
       ) : (
         <div className="fares">
           <div className="fare fare-head" aria-hidden>
-            <span>Destination</span><span>Dates</span><span>From</span><span>Flight</span><span>Compared with usual</span><span className="fare-price">Round trip</span><span />
+            <span>Destination</span><span>Dates</span><span>From</span><span>Flight</span><span>You save</span><span className="fare-price">Round trip</span><span />
           </div>
           <ul>
             {groups.slice(0, shown).map(({ code, fares: inGroup }) => {
@@ -154,13 +162,17 @@ export function FareList({ fares, ...ctx }: { fares: FareRow[] } & Context) {
               return (
                 <li key={code} data-open={expanded}>
                   <button className="fare" onClick={() => toggle(code)} aria-expanded={expanded} aria-controls={`fares-${code}`}>
-                    <span className="fare-dest"><strong>{f.city}</strong><span>{[f.country, code].filter(Boolean).join(' · ')}</span></span>
+                    <span className="fare-dest"><strong>{f.city}</strong><span>{[f.country, code, inGroup.length > 1 && `${inGroup.length} fares`].filter(Boolean).join(' · ')}</span></span>
                     <span className="fare-dates">{dateRange(f.departDate, f.returnDate)}{f.returnDate && <small>{nightsBetween(f.departDate, f.returnDate)} nights</small>}</span>
-                    <span className="fare-from"><span className="fare-word">from </span>{f.from ?? f.origins.join('/')}</span>
+                    <span className="fare-from">{f.from ?? f.origins.join('/')}</span>
                     <span className="fare-flight">{flight(f)}</span>
-                    <Versus f={f} region={region} minPctBelow={minPctBelow} />
-                    <span className="fare-price">{brl(f.price)}{f.dealId ? <small>checked</small> : f.cached && <small>to confirm</small>}</span>
-                    <span className="fare-go">{expanded ? 'Hide' : inGroup.length > 1 ? `See ${inGroup.length} fares` : 'See fare'} <span aria-hidden>{expanded ? '▴' : '▾'}</span></span>
+                    <Versus f={f} minPctBelow={minPctBelow} />
+                    <span className="fare-price">
+                      <Was price={f.price} baseline={f.baseline} usual={usualOf(f.usualSource)} />
+                      <span className="price">{brl(f.price)}</span>
+                      {(f.dealId || f.cached) && <small>{f.dealId ? 'checked' : 'to confirm'}</small>}
+                    </span>
+                    <span className="fare-go"><Chevron up={expanded} /></span>
                   </button>
                   {expanded && (
                     <div className="lines" id={`fares-${code}`}>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FareRow } from '../src/shared/types';
-import { byDestination, filterFares, flightOrigins, NO_FILTER } from '../src/web/fares';
+import { byDestination, filterFares, flightOrigins, NO_FILTER, usualOf, versusUsual } from '../src/web/fares';
 
 const fare = (code: string, city: string, country: string, price: number, pctBelow: number, stops = 1): FareRow => ({
   key: code, code, city, country, from: 'GRU', origins: ['GRU'], departDate: '2027-01-20', returnDate: '2027-01-27', tripType: 'round_trip',
@@ -44,5 +44,19 @@ describe('cached leads', () => {
   it('are never counted as deals', () => {
     const lead = { ...fare('LIS', 'Lisbon', 'Portugal', 2000, 0.5), cached: true };
     expect(filterFares([lead], { ...NO_FILTER, dealsOnly: true }, 0.2)).toEqual([]);
+  });
+});
+
+describe('a fare against its usual price', () => {
+  it('crosses out only the route\u2019s own usual price, and only when the fare beats it', () => {
+    expect(versusUsual(1650, 3360, 'own')).toEqual({ direction: 'under', amount: 1710, crossOut: true });
+    expect(versusUsual(1650, 3360, 'average').crossOut).toBe(false);
+    expect(versusUsual(4100, 2970, 'own')).toEqual({ direction: 'over', amount: 1130, crossOut: false });
+    expect(versusUsual(3000, 3005, 'own')).toMatchObject({ direction: 'same', crossOut: false });
+  });
+
+  it('treats regional and seeded figures as averages', () => {
+    expect([usualOf('history'), usualOf('provider'), usualOf('route_history'), usualOf('provider_typical')]).toEqual(['own', 'own', 'own', 'own']);
+    expect([usualOf('region'), usualOf('regional_median'), usualOf('seed')]).toEqual(['average', 'average', 'average']);
   });
 });

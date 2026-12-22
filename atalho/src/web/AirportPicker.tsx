@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Meta } from './client';
+import { Chevron } from './ui';
 
 /** Lower case without accents, so "sao" finds São Paulo and "florianopolis" finds Florianópolis. */
 export const plain = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
@@ -66,7 +67,7 @@ export function AirportPicker({ airports, selected, any, labelledBy, onMine, onA
       <div className="picker" ref={root} onKeyDown={(e) => { if (open && e.key === 'Escape') { e.preventDefault(); close(); } }}>
         <div className="seg" role="group" aria-labelledby={labelledBy}>
           <button ref={button} type="button" className="seg-opt" aria-pressed={!any} aria-haspopup="listbox" aria-expanded={open} onClick={mine}>
-            My airports <span aria-hidden>▾</span>
+            My airports <Chevron up={open} />
           </button>
           <button type="button" className="seg-opt" aria-pressed={any} onClick={() => { setOpen(false); onAny(); }}>Any Brazilian airport</button>
         </div>

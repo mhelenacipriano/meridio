@@ -147,7 +147,7 @@ Arrays of objects with a `code` or `id` are merged by that key. Anything else re
 
 1. **Stage 1, broad and cheap** (`funnel/stage1.ts`):
    - `google_travel_explore` per region kgmid × group of Brazilian airports (hubs and regionals interleaved).
-   - Next six months for the 1/3/6-month windows; months 7–12 one by one for 9/12.
+   - One search covers the next six months (the 1/3/6-month windows). SerpApi accepts nothing further ahead here, so fares for 9/12 months come only from the deals search.
    - `google_flights_deals` per airport.
    - A query is skipped while it's fresh in the cache, or not yet due under `cache.refreshHoursByWindow`.
 2. **Stage 2, scoring with no API calls** (`funnel/stage2.ts`):

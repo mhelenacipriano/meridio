@@ -9,6 +9,7 @@
 
 import type { BookingOffer, Engine } from '../../shared/types';
 import { countryIso } from '../../shared/countries';
+import { addDays } from '../../shared/dates';
 import {
   classify,
   defaultHttpGet,
@@ -28,6 +29,9 @@ const BASE = 'https://serpapi.com/search.json';
 const EMPTY_RE = /hasn't returned any results|no results|returned no results/i;
 
 type Raw = Record<string, any>;
+
+/** Nights for SerpApi's travel_duration values: weekend, one week, two weeks. */
+const TRIP_DAYS: Record<number, number> = { 1: 2, 2: 7, 3: 14 };
 
 export interface SerpApiOptions {
   apiKey: string;
@@ -107,7 +111,7 @@ export class SerpApiProvider implements FlightProvider {
         country: countryIso(d.country),
         countryName: d.country ?? null,
         departDate: d.start_date,
-        returnDate: d.end_date ?? d.return_date ?? null,
+        returnDate: d.end_date ?? d.return_date ?? (q.tripType === 'round_trip' ? addDays(d.start_date, TRIP_DAYS[q.travelDuration] ?? 7) : null),
         price,
         typical: null,
         stops: num(d.number_of_stops),

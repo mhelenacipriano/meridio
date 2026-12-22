@@ -11,3 +11,8 @@ export function dateRange(a: string, b?: string | null): string {
   if (x.y !== y.y) return `${x.d} ${x.m} ${x.y}–${y.d} ${y.m} ${y.y}`;
   return x.m === y.m ? `${x.d}–${y.d} ${y.m} ${y.y}` : `${x.d} ${x.m}–${y.d} ${y.m} ${y.y}`;
 }
+
+/** "YYYY-MM-DD" plus a number of days. */
+export function addDays(iso: string, days: number): string {
+  return new Date(Date.parse(iso + 'T00:00:00Z') + days * 864e5).toISOString().slice(0, 10);
+}

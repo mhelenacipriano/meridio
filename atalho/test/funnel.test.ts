@@ -171,7 +171,7 @@ describe('acceptance', () => {
     expect(deals.length).toBeGreaterThan(0);
     for (const deal of deals) {
       for (const s of deal.comparison.strategies) {
-        expect(s.costs.map((c) => c.kind)).toEqual(expect.arrayContaining(['fare', 'baggage', 'transfer', 'overnight']));
+        expect(s.costs.map((c) => c.kind)).toEqual(expect.arrayContaining(['fare', 'transfer', 'overnight']));
         expect(s.total).toBeGreaterThan(0);
         expect(s.doorToDoorMin).toBeGreaterThan(0);
         expect(['Low', 'Medium', 'High']).toContain(s.risk);

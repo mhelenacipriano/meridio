@@ -66,7 +66,7 @@ export async function runStage3(
     if (spent + cfg.budget.creditsPerSearch.flights > cap) return null;
     const q: FlightsQuery = {
       kind: roundTrip && returnDate ? 'round_trip' : 'one_way', legs: [{ from, to, date }], returnDate,
-      bags: prefs.checkedBags, adults: prefs.passengers, currency: cfg.currency,
+      bags: 0, adults: prefs.passengers, currency: cfg.currency,
     };
     const r = await hub.flights(q, { stage: 'stage3', origins: from, region: cand.region, dest: to.join(','), windowMonths: cand.windowMonths, candidateId: cand.id, account });
     spent += r.credits;

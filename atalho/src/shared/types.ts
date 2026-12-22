@@ -100,7 +100,7 @@ export interface FareRow {
   pctBelow: number;
   stops: number | null;
   durationMin: number | null;
-  /** Set for a checked trip; `price` is then its total, bags and transfers included. */
+  /** Set for a checked trip; `price` is then its total, transfers included, without bags. */
   dealId: string | null;
   separateTickets: boolean;
   /** When the fare was seen, or the trip checked. */

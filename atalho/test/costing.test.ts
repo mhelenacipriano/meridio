@@ -21,7 +21,7 @@ const B = { kind: 'gateway_onward' as const, tickets: [
 ] };
 
 describe('total-trip cost comparison', () => {
-  it('sums fares, low-cost baggage, and labels the protected option', () => {
+  it('sums fares and labels the protected option', () => {
     const a = evaluateStrategy(cfg, ctx(), A);
     expect(a.total).toBe(5140);
     expect(a.separateTickets).toBe(false);
@@ -31,11 +31,11 @@ describe('total-trip cost comparison', () => {
     expect(a.path).toBe('GRU → FRA → PRG');
   });
 
-  it('charges the low-cost carrier bag, flags self-transfer risks and Schengen entry', () => {
+  it('adds no bag costs, flags self-transfer risks and Schengen entry', () => {
     const b = evaluateStrategy(cfg, ctx(), B);
     expect(b.costs.find((c) => c.kind === 'fare')!.amount).toBe(2950);
-    expect(b.costs.find((c) => c.kind === 'baggage')!.amount).toBe(cfg.costing.baggage.FR.checkedFee);
-    expect(b.total).toBe(2950 + 290);
+    expect(b.costs.some((c) => c.kind === 'baggage')).toBe(false);
+    expect(b.total).toBe(2950);
     expect(b.separateTickets).toBe(true);
     expect(b.path).toBe('GRU → LIS  ·  LIS → PRG');
     const c = b.connections[0];
@@ -72,16 +72,13 @@ describe('total-trip cost comparison', () => {
     ] });
     expect(s.connections[0].overnight).toBe(true);
     expect(s.costs.find((c) => c.kind === 'overnight')!.amount).toBe(cfg.costing.overnight.hotel.GRU);
-    // GOL charges a bag on a domestic-only ticket.
-    expect(s.costs.find((c) => c.kind === 'baggage')!.amount).toBe(cfg.costing.baggage.G3.checkedFee);
     expect(s.connections[0].minSafeMinutes).toBe(cfg.costing.minConnection.domesticToInternational);
   });
 
-  it('doubles per-direction costs for round trips and multiplies by passengers', () => {
+  it('adds no bag costs for round trips or more passengers', () => {
     const one = evaluateStrategy(cfg, ctx(), B);
     const rt = evaluateStrategy(cfg, ctx({ roundTrip: true, passengers: 2 }), B);
-    const bag = (x: typeof one) => x.costs.find((c) => c.kind === 'baggage')!.amount;
-    expect(bag(rt)).toBe(bag(one) * 2 * 2);
+    expect(rt.total).toBe(one.total);
   });
 
   it('marks a too-short self-transfer as High risk', () => {

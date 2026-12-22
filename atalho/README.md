@@ -161,7 +161,7 @@ Arrays of objects with a `code` or `id` are merged by that key. Anything else re
    - Builds A (one ticket), B (cheap European gateway + separate onward ticket), C (domestic positioning) and B+C. B and C are only searched when Stage 1 data says they can save at least `minExpectedSavingsPct`.
    - If the cheapest fare departs from an airport that isn't one of the user's home airports, A is re-priced from home and the discovered fare becomes C's international ticket.
 4. **Comparison** (`costing/compare.ts`):
-   - Each strategy carries fares, baggage per carrier, airport transfers, overnight hotel, a missed-connection allowance and door-to-door time.
+   - Each strategy carries fares, airport transfers, overnight hotel, a missed-connection allowance and door-to-door time.
    - Ranking uses an effective total: cash + risk allowance + value of time.
    - Separate-ticket options are always labeled, with their self-transfer risks.
 
@@ -184,7 +184,7 @@ Arrays of objects with a `code` or `id` are merged by that key. Anything else re
   - Home airports default to GRU, GIG, FOR, REC.
   - "Exceptional" means ≥ 30% below baseline, with optional per-region price caps.
   - Discovery runs round trips only. One-way, open-jaw and multi-city are priced at Stage 3 when asked for, and the feed shows a notice for them.
-- **Estimates:** costs we have no data feed for are configured estimates: onward fares for screening, domestic positioning, airport transfers (cost and time), hotels and baggage fees. Trains and buses aren't modeled.
+- **Estimates:** costs we have no data feed for are configured estimates: onward fares for screening, domestic positioning, airport transfers (cost and time) and hotels. Bags are never part of a price. Trains and buses aren't modeled.
 - **Provider fields:** the Oceania kgmid (`/m/05nrg`) and SearchAPI.io's `time_period` / `typical_price` mapping should be checked against live responses.
 - **Booking:** booking stays external; each ticket links to a Google Flights search.
 - **Mock data:** the mock provider is deterministic and only for demos and tests. Its prices aren't realistic. When the API starts with a real key, it deletes all mock data (fares, deals, searches and the credits they were charged), so demo fares never show as real ones.

@@ -128,14 +128,14 @@ function FareSheet({ g, airports, window: months, nights, onClose }: { g: Gatewa
           {!g.from && <p className="sheet-note">Our scan asked about {g.origins.join(', ')} together and wasn't told which one this fare leaves from. Checking the full price finds out.</p>}
           {g.cached && <p className="sheet-note">This price comes from searches people made on Aviasales in the last couple of days. Confirm it before counting on it. {g.link && <a href={g.link} target="_blank" rel="noreferrer">Open on Aviasales ↗</a>}</p>}
           <p className="sheet-note">
-            This is the lowest fare our broad scan saw in the last 7 days. We haven't checked the full trip yet: exact times, baggage,
+            This is the lowest fare our broad scan saw in the last 7 days. We haven't checked the full trip yet: exact times,
             connections, or whether a separate-ticket route is cheaper.
           </p>
           {state.kind === 'error' && <div className="notice notice-error" role="alert">{state.message}</div>}
           {g.dealId && g.dealPrice != null && (
             <div className="sheet-deal">
               <strong>We've already checked a trip to {g.city}: {brl(g.dealPrice)} in total.</strong>
-              <span>That price includes baggage and any transfers, and may be for different dates or a different airport.</span>
+              <span>That price includes any transfers but no bags, and may be for different dates or a different airport.</span>
             </div>
           )}
           <div className="sheet-actions">

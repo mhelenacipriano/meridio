@@ -75,7 +75,7 @@ function FareLine({ f, city, region, minPctBelow, airports, window: months, comp
       </span>
       <span className="line-when">{dates}<span>{[f.returnDate && `${nightsBetween(f.departDate, f.returnDate)} nights`, flight(f)].filter(Boolean).join(' · ')}</span></span>
       <span className="line-vs"><Versus f={f} region={region} minPctBelow={minPctBelow} /><span>{f.dealId ? `checked ${ago(f.seenAt)}` : f.cached ? 'Aviasales cache, up to 2 days old: confirm it' : `seen ${ago(f.seenAt)}`}</span></span>
-      <span className="fare-price">{brl(f.price)}<small>{f.dealId ? 'total with bags' : f.tripType === 'one_way' ? 'one-way' : 'round trip'}</small></span>
+      <span className="fare-price">{brl(f.price)}<small>{f.dealId ? 'total' : f.tripType === 'one_way' ? 'one-way' : 'round trip'}</small></span>
       <span className="line-actions">
         {f.dealId
           ? <a className="btn btn-primary" href={`#/deal/${f.dealId}`}>Open checked trip</a>
@@ -159,7 +159,7 @@ export function FareList({ fares, ...ctx }: { fares: FareRow[] } & Context) {
                     <span className="fare-from"><span className="fare-word">from </span>{f.from ?? f.origins.join('/')}</span>
                     <span className="fare-flight">{flight(f)}</span>
                     <Versus f={f} region={region} minPctBelow={minPctBelow} />
-                    <span className="fare-price">{brl(f.price)}{f.dealId ? <small>total with bags</small> : f.cached && <small>to confirm</small>}</span>
+                    <span className="fare-price">{brl(f.price)}{f.dealId ? <small>checked</small> : f.cached && <small>to confirm</small>}</span>
                     <span className="fare-go">{expanded ? 'Hide' : inGroup.length > 1 ? `See ${inGroup.length} fares` : 'See fare'} <span aria-hidden>{expanded ? '▴' : '▾'}</span></span>
                   </button>
                   {expanded && (
@@ -167,7 +167,7 @@ export function FareList({ fares, ...ctx }: { fares: FareRow[] } & Context) {
                       <ul aria-label={`Fares to ${f.city}`}>
                         {inGroup.map((x) => <FareLine key={x.key} f={x} city={f.city} {...ctx} />)}
                       </ul>
-                      <p className="lines-note">Google Flights is free to open and shows today's price, which may differ. “Check full price” looks up bags and routes here and uses a few of this month's searches.</p>
+                      <p className="lines-note">Google Flights is free to open and shows today's price, which may differ. “Check full price” compares routes here and uses a few of this month's searches. Prices don't include bags.</p>
                     </div>
                   )}
                 </li>

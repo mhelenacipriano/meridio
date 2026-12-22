@@ -44,14 +44,6 @@ export interface BucketDef {
   ceiling: number;
 }
 
-export interface CarrierBagPolicy {
-  /** Checked-bag fee per bag per leg in BRL; 0 when one bag is included. */
-  checkedFee: number;
-  /** Cabin-bag (trolley) fee per leg in BRL; 0 when included. */
-  cabinFee: number;
-  lowCost: boolean;
-}
-
 export const defaults = {
   currency: 'BRL',
   locale: { gl: 'br', hl: 'en' },
@@ -250,23 +242,6 @@ export const defaults = {
 
   // ---------------------------------------------------------------- costing
   costing: {
-    baggage: {
-      default: { checkedFee: 0, cabinFee: 0, lowCost: false },
-      // Low-cost carriers (estimates in BRL per bag per leg; verify).
-      FR: { checkedFee: 290, cabinFee: 140, lowCost: true },
-      U2: { checkedFee: 260, cabinFee: 120, lowCost: true },
-      W6: { checkedFee: 280, cabinFee: 150, lowCost: true },
-      VY: { checkedFee: 220, cabinFee: 90, lowCost: true },
-      V7: { checkedFee: 200, cabinFee: 90, lowCost: true },
-      HV: { checkedFee: 240, cabinFee: 110, lowCost: true },
-      PC: { checkedFee: 200, cabinFee: 90, lowCost: true },
-      // Brazilian domestic fares are usually sold without a checked bag.
-      G3: { checkedFee: 180, cabinFee: 0, lowCost: false },
-      AD: { checkedFee: 170, cabinFee: 0, lowCost: false },
-      LA: { checkedFee: 180, cabinFee: 0, lowCost: false },
-    } as Record<string, CarrierBagPolicy>,
-    /** Bag fees apply to domestic legs of these carriers even when international legs include bags. */
-    domesticOnlyBagCarriers: ['G3', 'AD', 'LA'],
     /** Ground transfer between airports of the same city: [BRL, minutes]. Keys are sorted "A-B". */
     airportTransfers: {
       'CDG-ORY': [420, 75],

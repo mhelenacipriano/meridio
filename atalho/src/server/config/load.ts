@@ -48,6 +48,10 @@ export function loadSecrets(): Secrets {
 }
 
 export function validate(cfg: Config): void {
+  const credits = cfg.budget.monthlyCredits;
+  if (!Number.isFinite(credits) || credits <= 0) {
+    throw new Error(`budget.monthlyCredits must be a positive number (got ${JSON.stringify(process.env.ATALHO_MONTHLY_CREDITS ?? credits)}); set ATALHO_MONTHLY_CREDITS to your SerpApi plan's monthly searches`);
+  }
   const b = cfg.budget.buckets;
   const sum = b.reduce((s, x) => s + x.initialShare, 0);
   if (Math.abs(sum - 1) > 1e-6) throw new Error(`budget.buckets initialShare must sum to 1 (got ${sum})`);

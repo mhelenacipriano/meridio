@@ -59,32 +59,33 @@ button.tag:hover { border-bottom-color: var(--ink); }
 .was { font-size: 13px; font-weight: 500; font-stretch: 90%; color: var(--graphite); white-space: nowrap; }
 .saving { font-size: 15px; font-weight: 500; font-stretch: 95%; white-space: nowrap; }
 .saving-over, .saving-same { color: var(--graphite); font-size: 14px; }
-.saving-under[data-deal='true'] { color: var(--signal); font-weight: 700; }
+.saving-under[data-red='true'] { color: var(--signal); font-weight: 700; }
 .chev { flex: none; }
 
 /* cheapest way in: one lead fare and a short ranking */
 .cheapest { padding: 32px var(--edge) 8px; display: flex; flex-direction: column; gap: 12px; }
 .eyebrow { font-size: 13px; font-weight: 600; font-stretch: 100%; letter-spacing: 0; color: var(--graphite); }
-.cheapest-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 64px; align-items: start; }
-.lead { display: flex; flex-direction: column; gap: 16px; width: 100%; padding: 16px 0 0; border: 0; background: none; text-align: left; cursor: pointer; }
-.lead-top { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px 24px; padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
+.cheapest-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 64px; align-items: stretch; }
+.lead { display: flex; flex-direction: column; justify-content: space-between; gap: 16px; width: 100%; padding: 16px 0 0; border: 0; border-top: 1px solid var(--ink); background: none; text-align: left; cursor: pointer; }
+.lead-top { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px 24px; }
 .lead-where, .lead-price { display: flex; flex-direction: column; }
 .lead-where { gap: 6px; }
 .lead-price { align-items: flex-end; margin-left: auto; }
 .lead-city { font-size: 56px; font-weight: 800; font-stretch: 112%; line-height: 1; letter-spacing: -0.025em; }
 .lead-price .price { font-size: 64px; line-height: 1; letter-spacing: -0.02em; }
 .lead-price .was { font-size: 20px; }
-.lead-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.lead-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding-top: 16px; border-top: 1px solid var(--rule); }
 .lead-foot .saving { font-size: 30px; }
 .lead-foot .saving-over, .lead-foot .saving-same { font-size: 20px; }
 .lead:hover .btn-primary { background: #33363d; }
 .ranked { border-top: 1px solid var(--ink); }
-.ranked button { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto minmax(92px, auto); gap: 12px; align-items: center; width: 100%; min-height: 62px; padding: 6px 0; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: left; cursor: pointer; }
+.ranked button { display: grid; grid-template-columns: 20px minmax(0, 1fr) 172px 100px; gap: 10px; align-items: center; width: 100%; min-height: 62px; padding: 6px 0; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: left; cursor: pointer; }
 .ranked button:hover, button.fare:hover, a.fare:hover { background: var(--white); }
 .rank { font-size: 12px; font-weight: 700; color: var(--graphite); }
 .ranked-where { display: flex; flex-direction: column; min-width: 0; }
 .ranked-where strong { font-size: 18px; font-weight: 700; font-stretch: 112%; }
 .ranked-price { display: flex; flex-direction: column; align-items: flex-end; }
+.ranked .saving, .ranked-price { align-self: last baseline; }
 .ranked-price .price { font-size: 20px; }
 .cheapest-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
 .cheapest-note { font-size: 13px; font-stretch: 90%; color: var(--graphite); }
@@ -279,6 +280,13 @@ button.fare:focus-visible, a.fare:focus-visible, .ranked button:focus-visible, .
 .gaps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 24px; border-top: 2px solid var(--ink); }
 .gap { display: flex; flex-direction: column; gap: 4px; padding: 14px 0; border-bottom: 1px solid var(--rule); font-size: 13px; }
 
+/* laptops: give the ranking half the width so its columns keep their room */
+@media (max-width: 1340px) {
+  .cheapest-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
+  .lead-city { font-size: 46px; }
+  .lead-price .price { font-size: 52px; }
+}
+
 /* narrower desktops and tablets */
 @media (max-width: 1100px) {
   .filters-body { grid-template-columns: 1fr 1fr; }
@@ -326,8 +334,9 @@ button.fare:focus-visible, a.fare:focus-visible, .ranked button:focus-visible, .
   .filters-body { grid-template-columns: minmax(0, 1fr); padding: 8px 0 12px; }
   .filters-body[data-open='false'] { display: none; }
   .cheapest { padding-top: 16px; }
-  .lead { gap: 12px; padding-top: 0; }
-  .lead-top { gap: 6px; padding-bottom: 12px; }
+  .lead { gap: 12px; padding-top: 0; border-top: 0; }
+  .lead-top { gap: 6px; }
+  .lead-foot { padding-top: 12px; }
   .lead-city { font-size: 34px; }
   .lead-price .price { font-size: 34px; }
   .lead-price .was { font-size: 14px; }

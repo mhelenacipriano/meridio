@@ -42,7 +42,7 @@ function Price({ f }: { f: FareRow }) {
 
 function Versus({ f, minPctBelow }: { f: FareRow } & Pick<Context, 'minPctBelow'>) {
   const deal = isDeal(f, minPctBelow);
-  return <span className="fare-vs"><Saving price={f.price} baseline={f.baseline} usual={usualOf(f.usualSource)} deal={deal} />{deal && <span className="sr-only">, a deal</span>}</span>;
+  return <span className="fare-vs"><Saving price={f.price} baseline={f.baseline} usual={usualOf(f.usualSource)} red={f.pctBelow >= minPctBelow} />{deal && <span className="sr-only">, a deal</span>}</span>;
 }
 
 /** One fare inside an open destination, with its own ways to check it. */

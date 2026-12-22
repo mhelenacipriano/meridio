@@ -38,7 +38,7 @@ function Seg<T extends string | number>({ label, value, options, onChange, hint 
 }
 
 /** A fare seen in broad discovery that hasn't been checked in detail yet. */
-function FareSheet({ g, usual, deal, airports, window: months, nights, onClose }: { g: GatewayEntry | null; usual: Usual; deal: boolean; airports: string[] | 'any'; window: WindowMonths; nights?: TripLength; onClose: () => void }) {
+function FareSheet({ g, usual, red, airports, window: months, nights, onClose }: { g: GatewayEntry | null; usual: Usual; red: boolean; airports: string[] | 'any'; window: WindowMonths; nights?: TripLength; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<{ kind: 'idle' } | { kind: 'checking' } | { kind: 'error'; message: string }>({ kind: 'idle' });
   useEffect(() => {
@@ -75,7 +75,7 @@ function FareSheet({ g, usual, deal, airports, window: months, nights, onClose }
           <div className="sheet-price">
             <Was price={g.price} baseline={g.baseline} usual={usual} />
             <span className="price">{brl(g.price)}</span>
-            <Saving price={g.price} baseline={g.baseline} usual={usual} deal={deal} />
+            <Saving price={g.price} baseline={g.baseline} usual={usual} red={red} />
           </div>
           <dl className="sheet-facts">
             <div><dt>Dates</dt><dd>{dateRange(g.departDate, g.returnDate)}</dd></div>
@@ -116,7 +116,7 @@ function FareSheet({ g, usual, deal, airports, window: months, nights, onClose }
   );
 }
 
-interface Ranked { g: GatewayEntry; usual: Usual; deal: boolean }
+interface Ranked { g: GatewayEntry; usual: Usual; red: boolean }
 
 const tripNote = (g: GatewayEntry) => [dateRange(g.departDate, g.returnDate).replace(/ \d{4}$/, ''), g.cached ? 'to confirm' : null].filter(Boolean).join(' · ');
 
@@ -149,7 +149,7 @@ function Cheapest({ list, title, newAirports, when, dealPct, onOpen, onWiden }: 
             </span>
             <span className="lead-foot">
               <span className="lead-saving">
-                <Saving price={lead.g.price} baseline={lead.g.baseline} usual={lead.usual} deal={lead.deal} />
+                <Saving price={lead.g.price} baseline={lead.g.baseline} usual={lead.usual} red={lead.red} />
                 {lead.usual === 'own' && lead.g.price < lead.g.baseline && <span className="meta">on the usual price</span>}
               </span>
               <span className="btn btn-primary" aria-hidden>See this fare</span>
@@ -161,7 +161,7 @@ function Cheapest({ list, title, newAirports, when, dealPct, onOpen, onWiden }: 
                 <button onClick={() => onOpen(r.g)} aria-haspopup="dialog" aria-label={label(r)}>
                   <span className="rank">{i + 2}</span>
                   <span className="ranked-where"><strong>{r.g.city}</strong><span className="meta">{from(r.g)} · {tripNote(r.g)}{isNew(r.g)}</span></span>
-                  <Saving price={r.g.price} baseline={r.g.baseline} usual={r.usual} deal={r.deal} />
+                  <Saving price={r.g.price} baseline={r.g.baseline} usual={r.usual} red={r.red} />
                   <span className="ranked-price"><Was price={r.g.price} baseline={r.g.baseline} usual={r.usual} /><span className="price">{brl(r.g.price)}</span></span>
                 </button>
               </li>
@@ -238,7 +238,7 @@ export function FeedScreen() {
   const title = q.region === 'brazil_domestic' ? 'Brazil' : regionName;
   // A gateway shares its destination's usual price with the fares below, which say where that figure comes from.
   const rank = (g: GatewayEntry): Ranked => ({
-    g, deal: isDeal(g, meta.minPctBelow),
+    g, red: g.pctBelow >= meta.minPctBelow,
     usual: usualOf(feed?.fares.find((f) => f.code === g.code && !f.dealId && f.baseline === g.baseline)?.usualSource ?? 'region'),
   });
   const chosen = sheet && rank(sheet);
@@ -296,7 +296,7 @@ export function FeedScreen() {
         title={q.region === 'brazil_domestic' ? 'Cheapest trips within Brazil right now' : `Cheapest way into ${regionName} right now`}
         // Only Europe has a watched list of airports, so only there is one "new".
         newAirports={q.region === 'europe'} when={q.window === 1 ? 'month' : winLabel(q.window)} onOpen={setSheet} onWiden={q.window < 12 ? () => set({ window: 12 as WindowMonths }) : null} />}
-      <FareSheet g={sheet} usual={chosen?.usual ?? 'average'} deal={chosen?.deal ?? false} airports={q.airports} window={q.window} nights={q.nights} onClose={() => setSheet(null)} />
+      <FareSheet g={sheet} usual={chosen?.usual ?? 'average'} red={chosen?.red ?? false} airports={q.airports} window={q.window} nights={q.nights} onClose={() => setSheet(null)} />
 
       {current && feed && <section className="section" aria-live="polite" aria-busy={loading} aria-labelledby="deals-title">
           <>

@@ -11,13 +11,13 @@ export function Was({ price, baseline, usual }: Against) {
   return <span className="was">{usual === 'own' ? 'usually' : 'average'} {brl(baseline)}</span>;
 }
 
-/** The difference in reais. Red only for a real deal. */
-export function Saving({ price, baseline, usual, deal }: Against & { deal: boolean }) {
+/** The difference in reais. `red` marks a fare far enough below usual to be a deal, confirmed or not. */
+export function Saving({ price, baseline, usual, red }: Against & { red: boolean }) {
   const v = versusUsual(price, baseline, usual);
   const text = v.direction === 'same' ? `about ${usual === 'own' ? 'usual' : 'average'}`
     : usual === 'average' ? `${brl(v.amount)} ${v.direction} average`
       : v.direction === 'under' ? `Save ${brl(v.amount)}` : `${brl(v.amount)} more`;
-  return <span className={`saving saving-${v.direction}`} data-deal={deal}>{text}</span>;
+  return <span className={`saving saving-${v.direction}`} data-red={red}>{text}</span>;
 }
 
 export const Arrow = () => (

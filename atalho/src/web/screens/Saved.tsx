@@ -26,7 +26,7 @@ function Row({ d, minPctBelow }: { d: DealCard; minPctBelow: number }) {
         <span className="fare-dates">{d.dates}{d.returnDate && <small>{nightsBetween(d.departDate, d.returnDate)} nights</small>}</span>
         <span className="fare-from">{d.from}</span>
         <span className="fare-flight">{[d.selfTransfer ? 'Separate tickets' : d.stops, d.durationMin ? dur(d.durationMin) : null].filter(Boolean).join(' · ')}<small>{d.route}</small></span>
-        <span className="fare-vs"><Saving price={d.price} baseline={d.typical} usual={usual} deal={1 - d.price / d.typical >= minPctBelow} /></span>
+        <span className="fare-vs"><Saving price={d.price} baseline={d.typical} usual={usual} red={1 - d.price / d.typical >= minPctBelow} /></span>
         <span className="fare-price"><Was price={d.price} baseline={d.typical} usual={usual} /><span className="price">{brl(d.price)}</span></span>
         <span className="fare-go" aria-hidden><Arrow /></span>
       </a>

@@ -59,7 +59,8 @@ button.tag:hover { border-bottom-color: var(--ink); }
 .was { font-size: 13px; font-weight: 500; font-stretch: 90%; color: var(--graphite); white-space: nowrap; }
 .saving { font-size: 15px; font-weight: 500; font-stretch: 95%; white-space: nowrap; }
 .saving-over, .saving-same { color: var(--graphite); font-size: 14px; }
-.saving-under[data-red='true'] { color: var(--signal); font-weight: 700; }
+/* a fare far enough below usual: a solid red tag that hugs its text */
+.saving-under[data-red='true'] { display: inline-block; padding: 3px 8px; background: var(--signal); color: var(--white); font-weight: 700; }
 .chev { flex: none; }
 
 /* cheapest way in: one lead fare and a short ranking */
@@ -76,6 +77,7 @@ button.tag:hover { border-bottom-color: var(--ink); }
 .lead-price .was { font-size: 20px; }
 .lead-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding-top: 16px; border-top: 1px solid var(--rule); }
 .lead-foot .saving { font-size: 30px; }
+.lead-foot .saving-under[data-red='true'] { padding: 4px 12px; }
 .lead-foot .saving-over, .lead-foot .saving-same { font-size: 20px; }
 .lead:hover .btn-primary { background: #33363d; }
 .ranked { border-top: 1px solid var(--ink); }
@@ -86,6 +88,7 @@ button.tag:hover { border-bottom-color: var(--ink); }
 .ranked-where strong { font-size: 18px; font-weight: 700; font-stretch: 112%; }
 .ranked-price { display: flex; flex-direction: column; align-items: flex-end; }
 .ranked .saving, .ranked-price { align-self: last baseline; }
+.ranked .saving { justify-self: start; }
 .ranked-price .price { font-size: 20px; }
 .cheapest-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
 .cheapest-note { font-size: 13px; font-stretch: 90%; color: var(--graphite); }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { dateRange } from '../shared/dates';
+import { dateRange, nightsBetween } from '../shared/dates';
 import type { CompareResponse, FareRow, WindowMonths } from '../shared/types';
 import { api } from './client';
 import { byDestination, filterFares, flightOrigins, isDeal, NO_FILTER, type FareListFilter, type FareSort } from './fares';
@@ -73,7 +73,7 @@ function FareLine({ f, city, region, minPctBelow, airports, window: months, comp
         <strong>{f.from ?? f.origins.join(' / ')}</strong>
         {!f.from && <span>One of these; our scan didn't say which</span>}
       </span>
-      <span className="line-when">{dates}<span>{flight(f)}</span></span>
+      <span className="line-when">{dates}<span>{[f.returnDate && `${nightsBetween(f.departDate, f.returnDate)} nights`, flight(f)].filter(Boolean).join(' · ')}</span></span>
       <span className="line-vs"><Versus f={f} region={region} minPctBelow={minPctBelow} /><span>{f.dealId ? `checked ${ago(f.seenAt)}` : f.cached ? 'Aviasales cache, up to 2 days old: confirm it' : `seen ${ago(f.seenAt)}`}</span></span>
       <span className="fare-price">{brl(f.price)}<small>{f.dealId ? 'total with bags' : f.tripType === 'one_way' ? 'one-way' : 'round trip'}</small></span>
       <span className="line-actions">
@@ -155,7 +155,7 @@ export function FareList({ fares, ...ctx }: { fares: FareRow[] } & Context) {
                 <li key={code} data-open={expanded}>
                   <button className="fare" onClick={() => toggle(code)} aria-expanded={expanded} aria-controls={`fares-${code}`}>
                     <span className="fare-dest"><strong>{f.city}</strong><span>{[f.country, code].filter(Boolean).join(' · ')}</span></span>
-                    <span className="fare-dates">{dateRange(f.departDate, f.returnDate)}</span>
+                    <span className="fare-dates">{dateRange(f.departDate, f.returnDate)}{f.returnDate && <small>{nightsBetween(f.departDate, f.returnDate)} nights</small>}</span>
                     <span className="fare-from"><span className="fare-word">from </span>{f.from ?? f.origins.join('/')}</span>
                     <span className="fare-flight">{flight(f)}</span>
                     <Versus f={f} region={region} minPctBelow={minPctBelow} />

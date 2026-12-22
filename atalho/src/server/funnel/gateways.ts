@@ -5,6 +5,7 @@ import type { FareRow, GatewayEntry, RegionId, WindowMonths } from '../../shared
 import type { Config } from '../config/load';
 import type { Store } from '../store/db';
 import { CACHED_FARE_HOURS, isCachedSource } from '../../shared/sources';
+import { lasts, type TripLength } from '../../shared/dates';
 import { departsWithin, median } from './baseline';
 
 type Seen = ReturnType<Store['observationsSince']>[number];
@@ -13,7 +14,8 @@ type Seen = ReturnType<Store['observationsSince']>[number];
 export const isFresh = (o: { provider: string; observedAt: string }, now: string) =>
   !isCachedSource(o.provider) || Date.parse(now) - Date.parse(o.observedAt) <= CACHED_FARE_HOURS * 3600e3;
 
-export interface FareFilters { origins?: string[]; window?: WindowMonths }
+/** `length` narrows what is shown, not what counts as the usual price. */
+export interface FareFilters { origins?: string[]; window?: WindowMonths; length?: TripLength }
 
 /**
  * Fares to a region seen in the last week that can still be flown and match the
@@ -59,7 +61,7 @@ const named = (o: Seen) => !!knownFrom(o);
 export function listFares(cfg: Config, store: Store, now: string, region: RegionId, opts: FareFilters = {}): Omit<FareRow, 'country' | 'dealId' | 'separateTickets'>[] {
   const { current, usual } = currentFares(cfg, store, now, region, opts);
   const best = new Map<string, Seen>();
-  for (const o of current.filter(named)) {
+  for (const o of current.filter((x) => named(x) && lasts(x, opts.length))) {
     const key = `${o.dest}|${o.departDate}|${o.returnDate}|${knownFrom(o)}${isCachedSource(o.provider) ? '|cached' : ''}`;
     const cur = best.get(key);
     if (!cur || o.price < cur.price || (o.price === cur.price && o.observedAt > cur.observedAt)) best.set(key, o);
@@ -82,7 +84,7 @@ export function listFares(cfg: Config, store: Store, now: string, region: Region
  */
 export function cheapEntries(cfg: Config, store: Store, now: string, opts: FareFilters & { region?: RegionId; limit?: number } = {}): GatewayEntry[] {
   const { all, current, fits, week, usual } = currentFares(cfg, store, now, opts.region ?? 'europe', opts);
-  const shown = current.filter(named);
+  const shown = current.filter((o) => named(o) && lasts(o, opts.length));
   if (!shown.length) return [];
   const twoWeeks = new Date(Date.parse(now) - 14 * 864e5).toISOString();
   const monitored = new Map(store.gateways().map((g) => [g.code, g.source]));
@@ -95,7 +97,7 @@ export function cheapEntries(cfg: Config, store: Store, now: string, opts: FareF
   const out: GatewayEntry[] = [];
   for (const [code, o] of byDest) {
     const { baseline } = usual(code);
-    const lastWeek = all.filter((x) => x.dest === code && x.observedAt >= twoWeeks && x.observedAt < week && named(x) && fits(x)).map((x) => x.price);
+    const lastWeek = all.filter((x) => x.dest === code && x.observedAt >= twoWeeks && x.observedAt < week && named(x) && fits(x) && lasts(x, opts.length)).map((x) => x.price);
     out.push({
       code,
       city: o.destName,

@@ -1,5 +1,5 @@
 // Minimal JSON API on node:http. Routes:
-//   GET  /api/feed?region=europe&airports=GRU,GIG|any&window=6&trip=round_trip&sep=1
+//   GET  /api/feed?region=europe&airports=GRU,GIG|any&window=6&trip=round_trip&sep=1[&minNights=&maxNights=]
 //   POST /api/feed/retry?region=&airports=   try another source (recovery pool)
 //   GET  /api/deals/:id            deal card + A/B/C comparison
 //   POST /api/deals/:id/recheck    re-price before booking
@@ -15,6 +15,7 @@
 //
 // When a token is configured, every /api request needs `Authorization: Bearer <token>`.
 
+import type { TripLength } from '../shared/dates';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { RegionId, TripType, UserPrefs, WindowMonths } from '../shared/types';
@@ -51,6 +52,12 @@ export function authorized(header: string | undefined, token: string | null | un
   return !!m && timingSafeEqual(digest(m[1]), digest(token));
 }
 
+/** `minNights` / `maxNights`: each optional, ignored unless a sensible number of nights. */
+function tripLength(q: URLSearchParams): TripLength {
+  const nights = (k: string) => { const n = Number(q.get(k)); return Number.isInteger(n) && n > 0 && n <= 365 ? n : undefined; };
+  return { min: nights('minNights'), max: nights('maxNights') };
+}
+
 export function handler(d: Discovery, opts: ApiOptions) {
   let running: Promise<unknown> | null = null;
   return async (req: IncomingMessage, res: ServerResponse) => {
@@ -67,7 +74,7 @@ export function handler(d: Discovery, opts: ApiOptions) {
         const trip = (TRIPS.includes(q.get('trip') as TripType) ? q.get('trip') : 'round_trip') as TripType;
         const ap = q.get('airports');
         const airports = !ap || ap === 'any' ? 'any' : ap.split(',').filter((x) => /^[A-Z]{3}$/.test(x));
-        return send(res, 200, feed(d, { region, airports, window, trip, separateTickets: q.get('sep') !== '0' }));
+        return send(res, 200, feed(d, { region, airports, window, trip, separateTickets: q.get('sep') !== '0', length: tripLength(q) }));
       }
       if (req.method === 'POST' && p === '/api/feed/retry') {
         const q = url.searchParams;
@@ -83,7 +90,7 @@ export function handler(d: Discovery, opts: ApiOptions) {
         const window = d.cfg.windows.find((w) => w === Number(url.searchParams.get('window')));
         const date = (k: string) => { const v = url.searchParams.get(k); return v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null; };
         const depart = date('depart');
-        return send(res, 200, await d.checkFare(gw[1], airports, window, depart ? { depart, ret: date('return') } : undefined));
+        return send(res, 200, await d.checkFare(gw[1], airports, window, depart ? { depart, ret: date('return') } : undefined, tripLength(url.searchParams)));
       }
       const bk = p.match(/^\/api\/deals\/([a-f0-9]+)\/booking$/);
       if (bk && req.method === 'POST') {

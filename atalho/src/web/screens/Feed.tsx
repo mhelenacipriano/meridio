@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { dateRange } from '../../shared/dates';
+import { dateRange, type TripLength } from '../../shared/dates';
 import type { DealCard, DealTag, GatewayEntry, RegionId, TripType, WindowMonths } from '../../shared/types';
 import { api, type Feed, type FeedQuery, type Meta } from '../client';
 import { AirportPicker } from '../AirportPicker';
@@ -54,6 +54,31 @@ function Switch({ on, onClick, children, hint }: { on: boolean; onClick: () => v
   );
 }
 
+const NIGHTS = [3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 21, 30];
+
+/** "Between N and M nights", either end open. Picking one end past the other drags the other along. */
+function TripLengthPicker({ value, onChange }: { value: TripLength; onChange: (v: TripLength) => void }) {
+  const pick = (end: 'min' | 'max', n: number | undefined) => {
+    const next = { ...value, [end]: n };
+    if (next.min && next.max && next.min > next.max) next[end === 'min' ? 'max' : 'min'] = n;
+    onChange(next);
+  };
+  const select = (end: 'min' | 'max', label: string) => (
+    <select aria-label={label} value={value[end] ?? ''} onChange={(e) => pick(end, Number(e.target.value) || undefined)}>
+      <option value="">Any</option>
+      {NIGHTS.map((n) => <option key={n} value={n}>{n}</option>)}
+    </select>
+  );
+  return (
+    <div className="fgroup">
+      <span className="filter-label" id="length-label">Trip length</span>
+      <div className="length" role="group" aria-labelledby="length-label">
+        {select('min', 'Fewest nights')}<span>to</span>{select('max', 'Most nights')}<span>nights</span>
+      </div>
+    </div>
+  );
+}
+
 function Seg<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; short?: string }[]; onChange: (v: T) => void }) {
   const id = `seg-${label.replace(/\W+/g, '-').toLowerCase()}`;
   return (
@@ -77,7 +102,7 @@ const vsUsual = (pctBelow: number) => {
 };
 
 /** A fare seen in broad discovery that hasn't been checked in detail yet. */
-function FareSheet({ g, airports, window: months, onClose }: { g: GatewayEntry | null; airports: string[] | 'any'; window: WindowMonths; onClose: () => void }) {
+function FareSheet({ g, airports, window: months, nights, onClose }: { g: GatewayEntry | null; airports: string[] | 'any'; window: WindowMonths; nights?: TripLength; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<{ kind: 'idle' } | { kind: 'checking' } | { kind: 'error'; message: string }>({ kind: 'idle' });
   useEffect(() => {
@@ -91,7 +116,7 @@ function FareSheet({ g, airports, window: months, onClose }: { g: GatewayEntry |
     if (!g) return;
     setState({ kind: 'checking' });
     try {
-      const r = await api.checkFare(g.code, airports, months);
+      const r = await api.checkFare(g.code, airports, months, undefined, nights);
       if (r.state === 'deal') { ref.current?.close(); location.hash = `#/deal/${r.dealId}`; }
       else setState({ kind: 'error', message: r.message });
     } catch (e) {
@@ -238,7 +263,9 @@ export function FeedScreen() {
   };
   const fromText = any ? 'Any Brazilian airport' : mine.join(', ');
   const tripName = meta.tripType === 'one_way' ? 'One-way' : 'Round-trip';
-  const summary = `${fromText} · ${winLabel(q.window)} · ${tripName}`;
+  const lengthText = q.nights?.min && q.nights.max ? (q.nights.min === q.nights.max ? `${q.nights.min} nights` : `${q.nights.min}–${q.nights.max} nights`)
+    : q.nights?.min ? `${q.nights.min}+ nights` : q.nights?.max ? `up to ${q.nights.max} nights` : null;
+  const summary = `${fromText} · ${winLabel(q.window)} · ${tripName}${lengthText ? ` · ${lengthText}` : ''}`;
   const scope = `${any ? 'Brazil' : mine.join(', ')} → ${regionName} in the next ${winLabel(q.window)}`;
   const n = feed?.fares.length ?? 0;
   const dealPct = Math.round(meta.minPctBelow * 100);
@@ -271,17 +298,21 @@ export function FeedScreen() {
           <div className="filters-controls">
             <div className="fgroup">
               <span className="filter-label" id="from-label">Departing from</span>
-              <div className="seg" role="radiogroup" aria-labelledby="from-label">
-                <label className="seg-opt"><input type="radio" name="from" checked={!any} onChange={() => set({ airports: mine })} />My airports</label>
-                <label className="seg-opt"><input type="radio" name="from" checked={any} onChange={() => set({ airports: 'any' })} />Any Brazilian airport</label>
+              <div className="from-row">
+                <div className="seg" role="radiogroup" aria-labelledby="from-label">
+                  <label className="seg-opt"><input type="radio" name="from" checked={!any} onChange={() => set({ airports: mine })} />My airports</label>
+                  <label className="seg-opt"><input type="radio" name="from" checked={any} onChange={() => set({ airports: 'any' })} />Any Brazilian airport</label>
+                </div>
+                {!any && <AirportPicker airports={meta.airports} selected={mine} onToggle={toggle} />}
               </div>
-              {!any && <AirportPicker airports={meta.airports} selected={mine} onToggle={toggle} />}
             </div>
             <Seg label="When" value={q.window} options={meta.windows.map((w) => ({ id: w, label: winLabel(w), short: `${w} mo` }))} onChange={(w) => set({ window: w as WindowMonths })} />
-            <div className="fgroup">
-              <span className="filter-label">Trip</span>
-              <span className="filter-fixed">{tripName}</span>
-            </div>
+            {meta.tripType === 'one_way' ? (
+              <div className="fgroup">
+                <span className="filter-label">Trip</span>
+                <span className="filter-fixed">{tripName}</span>
+              </div>
+            ) : <TripLengthPicker value={q.nights ?? {}} onChange={(nights) => set({ nights })} />}
             <Switch on={q.sep} onClick={() => set({ sep: !q.sep })} hint="Often cheaper; you handle the connections">Include separate tickets</Switch>
           </div>
         </div>
@@ -292,7 +323,7 @@ export function FeedScreen() {
         title={q.region === 'brazil_domestic' ? 'Cheapest trips within Brazil right now' : `Cheapest way into ${regionName} right now`}
         // Only Europe has a watched list of airports, so only there is one "new".
         newAirports={q.region === 'europe'} when={q.window === 1 ? 'month' : winLabel(q.window)} onOpen={setSheet} onWiden={q.window < 12 ? () => set({ window: 12 as WindowMonths }) : null} />}
-      <FareSheet g={sheet} airports={q.airports} window={q.window} onClose={() => setSheet(null)} />
+      <FareSheet g={sheet} airports={q.airports} window={q.window} nights={q.nights} onClose={() => setSheet(null)} />
 
       <section className="deals" aria-live="polite" aria-busy={loading} aria-labelledby="deals-title">
         {!feed ? <Loading inline /> : (
@@ -324,6 +355,7 @@ export function FeedScreen() {
                 <div className="row">
                   {!any && <button className="btn btn-secondary" onClick={() => set({ airports: 'any' })}>Search from any Brazilian airport</button>}
                   {q.window < 12 && <button className="btn btn-secondary" onClick={() => set({ window: 12 as WindowMonths })}>Look 12 months ahead</button>}
+                  {lengthText && <button className="btn btn-secondary" onClick={() => set({ nights: {} })}>Any trip length</button>}
                 </div>
               </div>
             )}

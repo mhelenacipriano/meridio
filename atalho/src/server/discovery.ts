@@ -19,7 +19,7 @@ import { isFresh } from './funnel/gateways';
 import type { FlightProvider } from './providers/types';
 import { periodOf, type CandidateRow, type DealRow, type ObservationRow, type Store } from './store/db';
 import type { FareObservation } from './providers/types';
-import { addDays } from '../shared/dates';
+import { addDays, lasts, type TripLength } from '../shared/dates';
 
 export interface CycleSummary {
   at: string;
@@ -37,6 +37,15 @@ export type CheckFareResult =
   | { state: 'unavailable'; message: string };
 
 export interface TripDates { depart: string; ret: string | null }
+
+/** Whether a checked trip leaves from one of the wanted airports and is the wanted length. */
+export function answers(d: Discovery, airports: string[] | 'any', length?: TripLength): (deal: DealRow) => boolean {
+  return (deal) => {
+    const c = d.store.candidate(deal.candidateId);
+    const from = (deal.comparison.strategies.find((s) => s.best) ?? deal.comparison.strategies[0])?.legs[0]?.from;
+    return !!c && lasts(c, length) && (airports === 'any' || (!!from && airports.includes(from)));
+  };
+}
 
 export class Discovery {
   readonly budget: Budget;
@@ -189,23 +198,21 @@ export class Discovery {
    * charged to its bucket like any other detail search. One check per
    * destination at a time.
    */
-  checkFare(dest: string, airports: string[] | 'any', window?: WindowMonths, dates?: TripDates): Promise<CheckFareResult> {
-    const key = `${dest}|${window ?? ''}|${dates ? `${dates.depart}|${dates.ret}|${airports}` : ''}`;
+  checkFare(dest: string, airports: string[] | 'any', window?: WindowMonths, dates?: TripDates, length?: TripLength): Promise<CheckFareResult> {
+    const key = `${dest}|${window ?? ''}|${airports}|${dates ? `${dates.depart}|${dates.ret}` : `${length?.min ?? ''}-${length?.max ?? ''}`}`;
     const running = this.checking.get(key);
     if (running) return running;
-    const p = this.runCheckFare(dest, airports, window, dates).finally(() => this.checking.delete(key));
+    const p = this.runCheckFare(dest, airports, window, dates, length).finally(() => this.checking.delete(key));
     this.checking.set(key, p);
     return p;
   }
 
-  private async runCheckFare(dest: string, airports: string[] | 'any', window?: WindowMonths, dates?: TripDates): Promise<CheckFareResult> {
+  private async runCheckFare(dest: string, airports: string[] | 'any', window?: WindowMonths, dates?: TripDates, length?: TripLength): Promise<CheckFareResult> {
     const fits = (o: { origin: string | null; origins: string[] }) => airports === 'any' || airports.some((x) => o.origin === x || (!o.origin && o.origins.includes(x)));
     const sameDates = (t: { departDate: string; returnDate: string | null }) => !dates || (t.departDate === dates.depart && t.returnDate === dates.ret);
-    // A checked trip only answers for an airport it actually leaves from.
-    const leavesFrom = (x: DealRow) => {
-      const from = (x.comparison.strategies.find((s) => s.best) ?? x.comparison.strategies[0])?.legs[0]?.from;
-      return airports === 'any' || (!!from && airports.includes(from));
-    };
+    // Exact dates say more than a length does.
+    const wanted = dates ? undefined : length;
+    const leavesFrom = answers(this, airports, wanted);
     // With exact dates, only a checked trip for those dates will do.
     const existing = dates
       ? this.store.deals('live').find((x) => {
@@ -219,7 +226,7 @@ export class Discovery {
     const since = new Date(Date.parse(now) - 7 * 864e5).toISOString();
     const seen = this.store.observationsSince(since)
       .filter((o) => o.dest === dest && o.tripType === this.cfg.discoveryTripType && o.departDate >= today && sameDates(o) && isFresh(o, now)
-        && departsWithin(o.departDate, now, this.cfg.windows, window) && fits(o));
+        && departsWithin(o.departDate, now, this.cfg.windows, window) && fits(o) && lasts(o, wanted));
     if (!seen.length) return { state: 'unavailable', message: 'This fare is no longer in our recent scans. Try another one.' };
     const o = seen.reduce((a, b) => (b.price < a.price ? b : a));
     const prefs = this.prefs();

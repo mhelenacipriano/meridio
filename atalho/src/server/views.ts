@@ -4,10 +4,10 @@ import type {
   DealCard, DealTag, FareRow, FeedResponse, GapOut, HealthResponse, RegionId, StrategyResult, TripType, UserPrefs, WindowMonths,
 } from '../shared/types';
 import { countryName } from '../shared/countries';
-import { dateRange } from '../shared/dates';
+import { dateRange, lasts, type TripLength } from '../shared/dates';
 import { periodBounds } from './budget/allocator';
 import { metrics } from './coverage/metrics';
-import type { Discovery } from './discovery';
+import { answers, type Discovery } from './discovery';
 import { cheapEntries, listFares } from './funnel/gateways';
 import type { CandidateRow, DealRow } from './store/db';
 
@@ -17,6 +17,7 @@ export interface FeedFilters {
   window: WindowMonths;
   trip: TripType;
   separateTickets: boolean;
+  length?: TripLength;
 }
 
 /** Strategy the card shows: best overall, or the best protected one when separate tickets are off. */
@@ -64,7 +65,7 @@ function checkedTrips(d: Discovery, f: FeedFilters, notice: string | null): Fare
   for (const deal of d.store.deals('live')) {
     if (deal.checkedAt < minChecked) continue;
     const c = d.store.candidate(deal.candidateId);
-    if (!c || c.region !== f.region || c.departDate < today || c.windowMonths > f.window) continue;
+    if (!c || c.region !== f.region || c.departDate < today || c.windowMonths > f.window || !lasts(c, f.length)) continue;
     if (!notice && c.tripType !== f.trip) continue;
     const s = pickStrategy(deal, f.separateTickets);
     if (!s) continue;
@@ -91,7 +92,7 @@ function fareList(d: Discovery, f: FeedFilters, notice: string | null): FareRow[
   const checked = checkedTrips(d, f, notice);
   const done = (x: { code: string; departDate: string; returnDate: string | null; from: string | null; origins: string[] }) => checked.some((c) =>
     c.code === x.code && c.departDate === x.departDate && c.returnDate === x.returnDate && (x.from ? c.from === x.from : x.origins.includes(c.from!)));
-  const seen = listFares(d.cfg, d.store, d.clock(), f.region, { origins: f.airports === 'any' ? undefined : f.airports, window: f.window })
+  const seen = listFares(d.cfg, d.store, d.clock(), f.region, { origins: f.airports === 'any' ? undefined : f.airports, window: f.window, length: f.length })
     .filter((x) => !done(x));
   const countries = new Map(d.store.observationsSince(new Date(Date.parse(d.clock()) - 7 * 864e5).toISOString(), f.region).map((o) => [o.dest, o.country]));
   return [...checked, ...seen.map((x) => ({ ...x, country: countryName(countries.get(x.code) ?? null) || '', dealId: null, separateTickets: false }))]
@@ -118,8 +119,8 @@ export function feed(d: Discovery, f: FeedFilters): FeedResponse & { notice: str
   return {
     region: f.region,
     fares: fareList(d, f, notice),
-    gateways: cheapEntries(d.cfg, d.store, now, { region: f.region, origins: sel ? [...sel] : undefined, window: f.window }).map((g) => {
-      const deal = d.liveDealFor(g.code, f.window);
+    gateways: cheapEntries(d.cfg, d.store, now, { region: f.region, origins: sel ? [...sel] : undefined, window: f.window, length: f.length }).map((g) => {
+      const deal = d.liveDealFor(g.code, f.window, answers(d, f.airports, f.length));
       return { ...g, dealId: deal?.id ?? null, dealPrice: deal?.bestTotal ?? null };
     }),
     updatedAt: updated,

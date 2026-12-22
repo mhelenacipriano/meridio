@@ -85,7 +85,7 @@ export class Discovery {
     const lookback = new Date(Date.parse(start) - 30 * 864e5).toISOString();
     const pausedSet = new Set(this.store.gaps().filter((g) => g.status === 'paused').map((g) => `${g.airport}|${g.region}`));
     const plan = planStage1(cfg, start, yieldLookup(cfg, this.store, lookback), (o, r) => pausedSet.has(`${o}|${r}`),
-      { ownAirports: prefs.anyBrazilianAirport ? [] : prefs.homeAirports, freeProviders: this.hub.freeProviders('deals') });
+      { ownAirports: prefs.homeAirports, freeProviders: this.hub.freeProviders('deals') });
     const s1 = await runStage1(cfg, this.store, this.hub, this.budget, plan, start);
 
     // Coverage gaps: an empty response is a coverage signal, never "no flights".
@@ -171,12 +171,12 @@ export class Discovery {
 
   /** Stage 3 + Stage 4 for one promoted candidate. */
   /** The cheapest upcoming live deal to a destination, departing inside the window when one is given. */
-  liveDealFor(dest: string, window?: WindowMonths): DealRow | null {
+  liveDealFor(dest: string, window?: WindowMonths, accept: (deal: DealRow) => boolean = () => true): DealRow | null {
     const today = this.clock().slice(0, 10);
     let best: DealRow | null = null;
     for (const deal of this.store.deals('live')) {
       const c = this.store.candidate(deal.candidateId);
-      if (!c || c.dest !== dest || c.departDate < today || !departsWithin(c.departDate, this.clock(), this.cfg.windows, window)) continue;
+      if (!c || c.dest !== dest || c.departDate < today || !departsWithin(c.departDate, this.clock(), this.cfg.windows, window) || !accept(deal)) continue;
       if (!best || deal.bestTotal < best.bestTotal) best = deal;
     }
     return best;
@@ -201,13 +201,18 @@ export class Discovery {
   private async runCheckFare(dest: string, airports: string[] | 'any', window?: WindowMonths, dates?: TripDates): Promise<CheckFareResult> {
     const fits = (o: { origin: string | null; origins: string[] }) => airports === 'any' || airports.some((x) => o.origin === x || (!o.origin && o.origins.includes(x)));
     const sameDates = (t: { departDate: string; returnDate: string | null }) => !dates || (t.departDate === dates.depart && t.returnDate === dates.ret);
-    // With exact dates, only a checked trip for those dates and airports will do.
+    // A checked trip only answers for an airport it actually leaves from.
+    const leavesFrom = (x: DealRow) => {
+      const from = (x.comparison.strategies.find((s) => s.best) ?? x.comparison.strategies[0])?.legs[0]?.from;
+      return airports === 'any' || (!!from && airports.includes(from));
+    };
+    // With exact dates, only a checked trip for those dates will do.
     const existing = dates
       ? this.store.deals('live').find((x) => {
         const c = this.store.candidate(x.candidateId);
-        return !!c && c.dest === dest && sameDates(c) && fits(c);
+        return !!c && c.dest === dest && sameDates(c) && leavesFrom(x);
       })
-      : this.liveDealFor(dest, window);
+      : this.liveDealFor(dest, window, leavesFrom);
     if (existing) return { state: 'deal', dealId: existing.id, credits: 0 };
     const now = this.clock();
     const today = now.slice(0, 10);
@@ -222,7 +227,9 @@ export class Discovery {
     c.status = 'promoted';
     c.reason = 'checked on request';
     this.store.upsertCandidate(c);
-    const r = await this.detail(c, prefs);
+    // Price it from where the fare was seen (or, unknown, from the airports asked about).
+    const from = o.origin ? [o.origin] : airports === 'any' ? undefined : o.origins.filter((a) => airports.includes(a));
+    const r = await this.detail(c, prefs, false, from);
     if (!r.ok) {
       return {
         state: 'unavailable',
@@ -234,9 +241,9 @@ export class Discovery {
     return { state: 'deal', dealId: this.store.dealByCandidate(c.id)!.id, credits: r.credits };
   }
 
-  async detail(c: CandidateRow, prefs: UserPrefs, recheck = false) {
+  async detail(c: CandidateRow, prefs: UserPrefs, recheck = false, from?: string[]) {
     const now = this.clock();
-    const r = await runStage3(this.cfg, this.store, this.hub, c, prefs, now, { recheck });
+    const r = await runStage3(this.cfg, this.store, this.hub, c, prefs, now, { recheck, from });
     if (!r.comparison) {
       this.store.setCandidateStatus(c.id, 'failed', `stage 3: conventional search ${r.conventionalStatus}`, now);
       return { ok: false as const, credits: r.credits, status: r.conventionalStatus };

@@ -148,8 +148,8 @@ describe('the entry row and the When filter', () => {
   });
 });
 
-describe('entry cards from a search of several airports', () => {
-  it('do not claim a departure airport the source never named', async () => {
+describe('fares from a search of several airports', () => {
+  it('are not shown, since the price belongs to an airport the source never named', async () => {
     const { d, store } = makeDiscovery();
     const now = d.clock();
     const row = { observedAt: now, dest: 'LIS', destName: 'Lisbon', country: 'PT', region: 'europe' as const, windowMonths: 3 as const, tripType: 'round_trip' as const,
@@ -158,9 +158,9 @@ describe('entry cards from a search of several airports', () => {
       { ...row, origin: null, origins: ['GIG', 'REC'], price: 3000 },
       { ...row, dest: 'OPO', destName: 'Porto', origin: 'REC', origins: ['REC'], price: 3100 },
     ]);
-    const g = feed(d, { region: 'europe', airports: 'any', window: 12, trip: 'round_trip', separateTickets: true }).gateways;
-    expect(g.find((x) => x.code === 'LIS')).toMatchObject({ from: null, origins: ['GIG', 'REC'] });
-    expect(g.find((x) => x.code === 'OPO')).toMatchObject({ from: 'REC' });
+    const f = feed(d, { region: 'europe', airports: 'any', window: 12, trip: 'round_trip', separateTickets: true });
+    expect(f.gateways.map((x) => [x.code, x.from])).toEqual([['OPO', 'REC']]);
+    expect(f.fares.map((x) => [x.code, x.from])).toEqual([['OPO', 'REC']]);
   });
 });
 

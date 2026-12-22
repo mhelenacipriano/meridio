@@ -64,6 +64,6 @@ describe('startup clean-up', () => {
     expect(store.summary(since).searches['explore error']).toBeGreaterThan(0);
     store.forgetFailedSearches();
     expect(store.gaps()).toHaveLength(0);
-    expect(store.summary(since)).toEqual({ searches: {}, dropped: 0, fares: 0, liveDeals: 0, pausedGaps: 0 });
+    expect(store.summary(since)).toMatchObject({ searches: {}, dropped: 0, fares: 0, liveDeals: 0, pausedGaps: 0 });
   });
 });

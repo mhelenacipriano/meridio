@@ -99,10 +99,11 @@ export class SerpApiProvider implements FlightProvider {
     if (!r.body) return { status: r.status, items: [], credits: r.credits, message: r.message, dropped: 0, cached: false };
     const items: FareObservation[] = [];
     let dropped = 0;
+    const why = discards();
     for (const d of (r.body.destinations ?? []) as Raw[]) {
       const price = num(d.flight_price);
       const dest = d.destination_airport?.code;
-      if (price == null || !dest || !d.start_date) { dropped++; continue; }
+      if (price == null || !dest || !d.start_date) { dropped++; why.add(d, { price: price == null, airport: !dest, date: !d.start_date }); continue; }
       items.push({
         origin: q.origins.length === 1 ? q.origins[0] : null,
         origins: q.origins,
@@ -119,7 +120,7 @@ export class SerpApiProvider implements FlightProvider {
         airline: d.airline_code ?? d.airline ?? null,
       });
     }
-    return { status: classify(items.length, dropped), items, credits: r.credits, dropped, cached: false };
+    return { status: classify(items.length, dropped), items, credits: r.credits, dropped, cached: false, message: why.text() };
   }
 
   async deals(q: DealsQuery): Promise<ProviderResponse<FareObservation>> {
@@ -132,10 +133,11 @@ export class SerpApiProvider implements FlightProvider {
     if (!r.body) return { status: r.status, items: [], credits: r.credits, message: r.message, dropped: 0, cached: false };
     const items: FareObservation[] = [];
     let dropped = 0;
+    const why = discards();
     for (const d of (r.body.deals ?? []) as Raw[]) {
       const price = num(d.price);
       const dest = d.arrival_airport_code;
-      if (price == null || !dest || !d.outbound_date) { dropped++; continue; }
+      if (price == null || !dest || !d.outbound_date) { dropped++; why.add(d, { price: price == null, airport: !dest, date: !d.outbound_date }); continue; }
       items.push({
         origin: d.departure_airport_code ?? q.origin,
         origins: [q.origin],
@@ -152,7 +154,7 @@ export class SerpApiProvider implements FlightProvider {
         airline: d.airline_code ?? d.airline ?? null,
       });
     }
-    return { status: classify(items.length, dropped), items, credits: r.credits, dropped, cached: false };
+    return { status: classify(items.length, dropped), items, credits: r.credits, dropped, cached: false, message: why.text() };
   }
 
   async flights(q: FlightsQuery): Promise<ProviderResponse<FlightsResult>> {
@@ -238,4 +240,17 @@ export function parseBookingOptions(raw: unknown): { offers: BookingOffer[]; dro
     }
   }
   return { offers, dropped };
+}
+
+/** Counts what was missing from discarded results, with the field names of one, for the log. */
+function discards() {
+  const missing: Record<string, number> = {};
+  let fields = '';
+  return {
+    add(item: Raw, lacks: Record<string, boolean>) {
+      fields ||= Object.keys(item).join(',');
+      for (const [k, v] of Object.entries(lacks)) if (v) missing[k] = (missing[k] ?? 0) + 1;
+    },
+    text: () => (fields ? `discarded, missing ${Object.entries(missing).map(([k, n]) => `${k}:${n}`).join(' ')}; fields of one: ${fields}` : undefined),
+  };
 }

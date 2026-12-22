@@ -15,7 +15,9 @@ import { runStage2, toCandidate } from './funnel/stage2';
 import { runStage3 } from './funnel/stage3';
 import { ProviderHub } from './providers/hub';
 import type { FlightProvider } from './providers/types';
-import { periodOf, type CandidateRow, type DealRow, type Store } from './store/db';
+import { periodOf, type CandidateRow, type DealRow, type ObservationRow, type Store } from './store/db';
+import type { FareObservation } from './providers/types';
+import { addDays } from '../shared/dates';
 
 export interface CycleSummary {
   at: string;
@@ -84,7 +86,7 @@ export class Discovery {
 
     // Stage 2 (no credits).
     const monitored = new Set(this.store.gateways().map((g) => g.code));
-    const s2 = runStage2(cfg, this.store, [...s1.observations, ...gaps.recovered], prefs, start, this.clock(), monitored);
+    const s2 = runStage2(cfg, this.store, [...s1.observations, ...gaps.recovered, ...this.unevaluated(start)], prefs, start, this.clock(), monitored);
     const promotedGateways = promoteGateways(cfg, this.store, this.clock());
 
     // Stage 3 + 4, only for promoted candidates.
@@ -108,6 +110,35 @@ export class Discovery {
       reallocations: reallocs.length,
       gaps: { decisions: gaps.decisions, actions: gaps.actions },
     };
+  }
+
+  /**
+   * Saves fares that are in cached answers but not in the fare history (a run
+   * cut short by a restart used to lose them). Spends no searches.
+   */
+  restoreFares(): number {
+    const since = new Date(Date.parse(this.clock()) - 7 * 864e5).toISOString();
+    const key = (o: ObservationRow) => `${o.provider}|${o.engine}|${o.dest}|${o.origins.join(',')}|${o.departDate}|${o.price}`;
+    const have = new Set(this.store.observationsSince(since).map(key));
+    const rows: ObservationRow[] = [];
+    const trip = this.cfg.discoveryTripType;
+    for (const c of this.store.cachedDiscovery(since)) {
+      for (const item of c.items as FareObservation[]) {
+        const f = trip === 'round_trip' && !item.returnDate ? { ...item, returnDate: addDays(item.departDate, 7) } : item;
+        const row = toObservation(this.cfg, f, c, c.provider, trip, c.at);
+        if (row && !have.has(key(row))) { have.add(key(row)); rows.push(row); }
+      }
+    }
+    this.store.addObservations(rows);
+    return rows.length;
+  }
+
+  /** Recent fares whose destination Stage 2 has never looked at (restored, or saved by a run cut short). */
+  private unevaluated(now: string): ObservationRow[] {
+    const since = new Date(Date.parse(now) - 7 * 864e5).toISOString();
+    const today = now.slice(0, 10);
+    return this.store.observationsSince(since)
+      .filter((o) => o.departDate >= today && o.tripType === this.cfg.discoveryTripType && !this.store.hasCandidate(o.dest, o.windowMonths, o.tripType));
   }
 
   /**

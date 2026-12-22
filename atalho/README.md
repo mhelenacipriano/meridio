@@ -86,7 +86,7 @@ fly apps create your-app-name
 ```
 
 ```bash
-fly volumes create atalho_data --region gru --size 1 -a your-app-name
+fly volumes create atalho_data --region iad --size 1 -a your-app-name
 ```
 
 Generate a token and keep it somewhere safe (Vercel needs the same value):

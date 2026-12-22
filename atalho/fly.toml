@@ -1,5 +1,5 @@
-# Fly.io config for the Atalho API. Change `app` to a unique name before the first deploy.
-app = "atalho-api"
+# Fly.io config for the Atalho API. `app` must match your Fly app name.
+app = "meridio"
 primary_region = "gru"   # São Paulo
 
 [build]

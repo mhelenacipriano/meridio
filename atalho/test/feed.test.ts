@@ -1,3 +1,4 @@
+import { addDays } from '../src/shared/dates';
 import { describe, expect, it } from 'vitest';
 import { feed } from '../src/server/views';
 import { makeDiscovery } from './helpers';
@@ -67,5 +68,33 @@ describe('checkFare', () => {
     await d.runCycle();
     const r = await d.checkFare('ZZZ', 'any');
     expect(r.state).toBe('unavailable');
+  });
+});
+
+describe('the entry row and the When filter', () => {
+  const inWindow = (date: string, today: string, months: number) => date < addDays(today, months * 31 + 1);
+
+  it('only shows fares departing inside the chosen window', async () => {
+    const { d } = makeDiscovery();
+    await d.runCycle();
+    const today = d.clock().slice(0, 10);
+    const one = feed(d, { region: 'europe', airports: 'any', window: 1, trip: 'round_trip', separateTickets: true });
+    const year = feed(d, { region: 'europe', airports: 'any', window: 12, trip: 'round_trip', separateTickets: true });
+    for (const g of one.gateways) expect(inWindow(g.departDate, today, 1), `${g.code} ${g.departDate}`).toBe(true);
+    expect(year.gateways.some((g) => !inWindow(g.departDate, today, 1))).toBe(true);
+    for (const g of one.gateways) {
+      if (g.dealId) expect(inWindow(d.store.candidate(g.dealId)!.departDate, today, 1)).toBe(true);
+    }
+  });
+
+  it('checks a fare for the same window as the card', async () => {
+    const { d, store } = makeDiscovery();
+    await d.runCycle();
+    const today = d.clock().slice(0, 10);
+    const card = feed(d, { region: 'europe', airports: 'any', window: 3, trip: 'round_trip', separateTickets: true }).gateways[0];
+    expect(card).toBeTruthy();
+    const r = await d.checkFare(card.code, 'any', 3);
+    expect(r.state).toBe('deal');
+    if (r.state === 'deal') expect(inWindow(store.candidate(r.dealId)!.departDate, today, 3)).toBe(true);
   });
 });

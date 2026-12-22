@@ -102,8 +102,8 @@ export function feed(d: Discovery, f: FeedFilters): FeedResponse & { notice: str
     region: f.region,
     deals: cards,
     gateways: f.region === 'europe'
-      ? cheapEntries(d.cfg, d.store, now, { origins: sel ? [...sel] : undefined }).map((g) => {
-        const deal = d.liveDealFor(g.code);
+      ? cheapEntries(d.cfg, d.store, now, { origins: sel ? [...sel] : undefined, window: f.window }).map((g) => {
+        const deal = d.liveDealFor(g.code, f.window);
         return { ...g, dealId: deal?.id ?? null, dealPrice: deal?.bestTotal ?? null };
       })
       : [],

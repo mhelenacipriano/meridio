@@ -79,7 +79,8 @@ export function handler(d: Discovery, opts: ApiOptions) {
       if (gw && req.method === 'POST') {
         const ap = url.searchParams.get('airports');
         const airports = !ap || ap === 'any' ? 'any' : ap.split(',').filter((x) => /^[A-Z]{3}$/.test(x));
-        return send(res, 200, await d.checkFare(gw[1], airports));
+        const window = d.cfg.windows.find((w) => w === Number(url.searchParams.get('window')));
+        return send(res, 200, await d.checkFare(gw[1], airports, window));
       }
       const bk = p.match(/^\/api\/deals\/([a-f0-9]+)\/booking$/);
       if (bk && req.method === 'POST') {
@@ -109,6 +110,7 @@ export function handler(d: Discovery, opts: ApiOptions) {
           regions: d.cfg.regions.map((r) => ({ id: r.id, name: r.name })),
           airports: d.cfg.brAirports.filter((a) => a.enabled).map((a) => ({ code: a.code, city: a.city, tier: a.tier })),
           windows: d.cfg.windows,
+          tripType: d.cfg.discoveryTripType,
           providers: d.hub.providerIds(),
         });
       }

@@ -1,17 +1,17 @@
 // European gateway intelligence: cheapest entry points into Europe, and
 // automatic promotion of frequently cheap airports into the monitored set.
 
-import type { GatewayEntry } from '../../shared/types';
+import type { GatewayEntry, WindowMonths } from '../../shared/types';
 import type { Config } from '../config/load';
 import type { Store } from '../store/db';
-import { median } from './baseline';
+import { departsWithin, median } from './baseline';
 
 /**
  * Cheapest current fare per entry airport, compared with that airport's own
  * history and with the regional median for the same origin and window.
  * Considers every European airport seen, not only monitored ones.
  */
-export function cheapEntries(cfg: Config, store: Store, now: string, opts: { origins?: string[]; limit?: number } = {}): GatewayEntry[] {
+export function cheapEntries(cfg: Config, store: Store, now: string, opts: { origins?: string[]; limit?: number; window?: WindowMonths } = {}): GatewayEntry[] {
   const week = new Date(Date.parse(now) - 7 * 864e5).toISOString();
   const twoWeeks = new Date(Date.parse(now) - 14 * 864e5).toISOString();
   const history = new Date(Date.parse(now) - cfg.baselines.lookbackDays * 864e5).toISOString();
@@ -19,8 +19,8 @@ export function cheapEntries(cfg: Config, store: Store, now: string, opts: { ori
   const all = store.observationsSince(history, 'europe').filter((o) => o.tripType === trip);
   const fits = (o: { origin: string | null; origins: string[] }) => !opts.origins || opts.origins.some((x) => o.origin === x || (!o.origin && o.origins.includes(x)));
   const today = now.slice(0, 10);
-  // Only fares you can still fly.
-  const current = all.filter((o) => o.observedAt >= week && o.departDate >= today && fits(o));
+  // Only fares you can still fly, departing inside the chosen window.
+  const current = all.filter((o) => o.observedAt >= week && o.departDate >= today && departsWithin(o.departDate, now, cfg.windows, opts.window) && fits(o));
   if (!current.length) return [];
   const monitored = new Map(store.gateways().map((g) => [g.code, g.source]));
   const regional = median(current.map((o) => o.price));

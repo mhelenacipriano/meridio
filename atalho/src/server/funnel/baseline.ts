@@ -57,6 +57,13 @@ export function windowFor(departDate: string, todayIso: string, windows: WindowM
   return sorted.find((w) => months <= w) ?? null;
 }
 
+/** Whether a departure falls inside a "next N months" filter, judged from today. No window means any date. */
+export function departsWithin(departDate: string, todayIso: string, windows: WindowMonths[], window?: WindowMonths): boolean {
+  if (!window) return true;
+  const w = windowFor(departDate, todayIso, windows);
+  return w != null && w <= window;
+}
+
 export function pctBelow(price: number, baseline: number): number {
   return baseline > 0 ? 1 - price / baseline : 0;
 }

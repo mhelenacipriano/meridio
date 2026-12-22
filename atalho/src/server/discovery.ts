@@ -3,12 +3,12 @@
 //   Stage 2 filtering → gateway promotion → Stage 3 detail (promoted only) →
 //   Stage 4 total-trip comparison, scoring, notification.
 
-import type { BucketId, RegionId, UserPrefs } from '../shared/types';
+import type { BucketId, RegionId, UserPrefs, WindowMonths } from '../shared/types';
 import { Budget, periodBounds, type BucketStats } from './budget/allocator';
 import type { Config } from './config/load';
 import { detectAndRecover } from './coverage/gaps';
 import { yieldLookup } from './coverage/metrics';
-import { isExceptional } from './funnel/baseline';
+import { departsWithin, isExceptional } from './funnel/baseline';
 import { promoteGateways } from './funnel/gateways';
 import { enabledAirports, planStage1, runStage1, toObservation, type Stage1Result } from './funnel/stage1';
 import { runStage2, toCandidate } from './funnel/stage2';
@@ -163,13 +163,13 @@ export class Discovery {
   }
 
   /** Stage 3 + Stage 4 for one promoted candidate. */
-  /** The cheapest upcoming live deal to a destination, under any filters. */
-  liveDealFor(dest: string): DealRow | null {
+  /** The cheapest upcoming live deal to a destination, departing inside the window when one is given. */
+  liveDealFor(dest: string, window?: WindowMonths): DealRow | null {
     const today = this.clock().slice(0, 10);
     let best: DealRow | null = null;
     for (const deal of this.store.deals('live')) {
       const c = this.store.candidate(deal.candidateId);
-      if (!c || c.dest !== dest || c.departDate < today) continue;
+      if (!c || c.dest !== dest || c.departDate < today || !departsWithin(c.departDate, this.clock(), this.cfg.windows, window)) continue;
       if (!best || deal.bestTotal < best.bestTotal) best = deal;
     }
     return best;
@@ -182,23 +182,25 @@ export class Discovery {
    * charged to its bucket like any other detail search. One check per
    * destination at a time.
    */
-  checkFare(dest: string, airports: string[] | 'any'): Promise<CheckFareResult> {
-    const running = this.checking.get(dest);
+  checkFare(dest: string, airports: string[] | 'any', window?: WindowMonths): Promise<CheckFareResult> {
+    const key = `${dest}|${window ?? ''}`;
+    const running = this.checking.get(key);
     if (running) return running;
-    const p = this.runCheckFare(dest, airports).finally(() => this.checking.delete(dest));
-    this.checking.set(dest, p);
+    const p = this.runCheckFare(dest, airports, window).finally(() => this.checking.delete(key));
+    this.checking.set(key, p);
     return p;
   }
 
-  private async runCheckFare(dest: string, airports: string[] | 'any'): Promise<CheckFareResult> {
-    const existing = this.liveDealFor(dest);
+  private async runCheckFare(dest: string, airports: string[] | 'any', window?: WindowMonths): Promise<CheckFareResult> {
+    const existing = this.liveDealFor(dest, window);
     if (existing) return { state: 'deal', dealId: existing.id, credits: 0 };
     const now = this.clock();
     const today = now.slice(0, 10);
     const since = new Date(Date.parse(now) - 7 * 864e5).toISOString();
     const fits = (o: { origin: string | null; origins: string[] }) => airports === 'any' || airports.some((x) => o.origin === x || (!o.origin && o.origins.includes(x)));
     const seen = this.store.observationsSince(since)
-      .filter((o) => o.dest === dest && o.tripType === this.cfg.discoveryTripType && o.departDate >= today && fits(o));
+      .filter((o) => o.dest === dest && o.tripType === this.cfg.discoveryTripType && o.departDate >= today
+        && departsWithin(o.departDate, now, this.cfg.windows, window) && fits(o));
     if (!seen.length) return { state: 'unavailable', message: 'This fare is no longer in our recent scans. Try another one.' };
     const o = seen.reduce((a, b) => (b.price < a.price ? b : a));
     const prefs = this.prefs();

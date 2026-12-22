@@ -10,8 +10,6 @@ const TAG_CLASS: Record<DealTag, string> = {
   "You didn't search this": 'tag tag-outline',
   'Unexpected gateway': 'tag tag-outline',
 };
-// Discovery finds one-way and round-trip fares; multi-city and open-jaw are priced per deal.
-const TRIPS: { id: TripType; label: string }[] = [{ id: 'round_trip', label: 'Round-trip' }, { id: 'one_way', label: 'One-way' }];
 const winLabel = (w: number) => `${w} month${w > 1 ? 's' : ''}`;
 const KEY = 'atalho.filters.v2';
 const tripLabel = (t: TripType) => (t === 'one_way' ? 'one-way' : 'round-trip');
@@ -70,7 +68,7 @@ function Seg<T extends string | number>({ label, value, options, onChange }: { l
 }
 
 /** A fare seen in broad discovery that hasn't been checked in detail yet. */
-function FareSheet({ g, airports, onClose }: { g: GatewayEntry | null; airports: string[] | 'any'; onClose: () => void }) {
+function FareSheet({ g, airports, window: months, onClose }: { g: GatewayEntry | null; airports: string[] | 'any'; window: WindowMonths; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<{ kind: 'idle' } | { kind: 'checking' } | { kind: 'error'; message: string }>({ kind: 'idle' });
   useEffect(() => {
@@ -84,7 +82,7 @@ function FareSheet({ g, airports, onClose }: { g: GatewayEntry | null; airports:
     if (!g) return;
     setState({ kind: 'checking' });
     try {
-      const r = await api.checkFare(g.code, airports);
+      const r = await api.checkFare(g.code, airports, months);
       if (r.state === 'deal') { ref.current?.close(); location.hash = `#/deal/${r.dealId}`; }
       else setState({ kind: 'error', message: r.message });
     } catch (e) {
@@ -138,13 +136,19 @@ function FareSheet({ g, airports, onClose }: { g: GatewayEntry | null; airports:
   );
 }
 
-function Gateways({ feed, onOpen }: { feed: Feed; onOpen: (g: GatewayEntry) => void }) {
+function Gateways({ feed, when, onOpen, onWiden }: { feed: Feed; when: string; onOpen: (g: GatewayEntry) => void; onWiden: (() => void) | null }) {
   return (
     <section className="strip" aria-labelledby="strip-title">
       <div className="strip-head">
         <h3 id="strip-title">Cheapest way into Europe right now</h3>
-        <span>Lowest fare seen per entry airport in the last 7 days. Pick one to see it.</span>
+        <span>Lowest fare per entry airport for departures in the next {when}, seen in the last 7 days.</span>
       </div>
+      {feed.gateways.length === 0 && (
+        <div className="strip-empty">
+          <span>No fares seen yet for departures in the next {when}.</span>
+          {onWiden && <button className="btn btn-secondary" onClick={onWiden}>Look 12 months ahead</button>}
+        </div>
+      )}
       <ol className="strip-grid">
         {feed.gateways.map((g, i) => {
           const inner = (
@@ -187,7 +191,7 @@ export function FeedScreen() {
       setMeta(m);
       const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as FeedQuery | null;
       const initial = saved ?? { region: 'europe', airports: p.anyBrazilianAirport ? 'any' : p.homeAirports, window: p.windowMonths, trip: p.tripType, sep: p.includeSeparateTickets };
-      if (!TRIPS.some((t) => t.id === initial.trip)) initial.trip = 'round_trip';
+      initial.trip = m.tripType; // discovery only searches this one
       setMine(initial.airports === 'any' ? (p.homeAirports.length ? p.homeAirports : ['GRU']) : initial.airports);
       setQ(initial);
     }).catch((e) => setError(String(e.message ?? e)));
@@ -221,7 +225,8 @@ export function FeedScreen() {
     set({ airports: next });
   };
   const fromText = any ? 'Any Brazilian airport' : mine.join(', ');
-  const summary = `${fromText} · ${winLabel(q.window)} · ${TRIPS.find((t) => t.id === q.trip)!.label}`;
+  const tripName = meta.tripType === 'one_way' ? 'One-way' : 'Round-trip';
+  const summary = `${fromText} · ${winLabel(q.window)} · ${tripName}`;
   const scope = `${any ? 'Brazil' : mine.join(', ')} → ${regionName} in the next ${winLabel(q.window)}`;
   const n = feed?.deals.length ?? 0;
 
@@ -262,7 +267,10 @@ export function FeedScreen() {
               )}
             </div>
             <Seg label="When" value={q.window} options={meta.windows.map((w) => ({ id: w, label: winLabel(w), short: `${w} mo` }))} onChange={(w) => set({ window: w as WindowMonths })} />
-            <Seg label="Trip" value={q.trip} options={TRIPS} onChange={(t) => set({ trip: t })} />
+            <div className="fgroup">
+              <span className="filter-label">Trip</span>
+              <span className="filter-fixed">{tripName}</span>
+            </div>
             <Switch on={q.sep} onClick={() => set({ sep: !q.sep })} hint="Often cheaper; you handle the connections">Include separate tickets</Switch>
           </div>
           {!any && editAirports && (
@@ -280,8 +288,8 @@ export function FeedScreen() {
         </div>
       </section>
 
-      {q.region === 'europe' && feed && feed.gateways.length > 0 && <Gateways feed={feed} onOpen={setSheet} />}
-      <FareSheet g={sheet} airports={q.airports} onClose={() => setSheet(null)} />
+      {q.region === 'europe' && feed && <Gateways feed={feed} when={q.window === 1 ? 'month' : winLabel(q.window)} onOpen={setSheet} onWiden={q.window < 12 ? () => set({ window: 12 as WindowMonths }) : null} />}
+      <FareSheet g={sheet} airports={q.airports} window={q.window} onClose={() => setSheet(null)} />
 
       <section className="deals" aria-live="polite" aria-busy={loading} aria-labelledby="deals-title">
         {!feed ? <Loading inline /> : (

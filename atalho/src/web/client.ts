@@ -6,6 +6,8 @@ export interface Meta {
   regions: { id: RegionId; name: string }[];
   airports: { code: string; city: string; tier: 'hub' | 'regional' }[];
   windows: WindowMonths[];
+  /** The only trip type discovery searches. */
+  tripType: 'round_trip' | 'one_way';
   providers: string[];
 }
 export type Recheck =
@@ -38,8 +40,8 @@ export const api = {
   deal: (id: string) => fetch(apiUrl(`/api/deals/${id}`)).then(j<{ card: DealCard; comparison: ComparisonOut; status: 'live' | 'expired' }>),
   recheck: (id: string) => fetch(apiUrl(`/api/deals/${id}/recheck`), { method: 'POST' }).then(j<Recheck>),
   booking: (id: string, kind: string) => fetch(apiUrl(`/api/deals/${id}/booking?strategy=${encodeURIComponent(kind)}`), { method: 'POST' }).then(j<BookingResponse>),
-  checkFare: (code: string, airports: string[] | 'any') =>
-    fetch(apiUrl(`/api/gateways/${code}/check?airports=${airports === 'any' ? 'any' : airports.join(',')}`), { method: 'POST' })
+  checkFare: (code: string, airports: string[] | 'any', window: WindowMonths) =>
+    fetch(apiUrl(`/api/gateways/${code}/check?airports=${airports === 'any' ? 'any' : airports.join(',')}&window=${window}`), { method: 'POST' })
       .then(j<{ state: 'deal'; dealId: string; credits: number } | { state: 'unavailable'; message: string }>),
   health: () => fetch(apiUrl('/api/health')).then(j<HealthResponse>),
   notifications: () => fetch(apiUrl('/api/notifications')).then(j<{ id: number; at: string; dealId: string; title: string; body: string }[]>),

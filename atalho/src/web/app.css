@@ -34,6 +34,9 @@ button { font: inherit; color: inherit; }
 .filter-label { font-size: 12px; color: var(--color-neutral-700); }
 .fgroup { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .seg-opt { white-space: nowrap; }
+.filter-fixed { font-size: 14px; font-weight: 700; padding: 8px 0; }
+.strip-empty { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+.strip-empty .btn { color: var(--color-bg); border-color: var(--color-bg); }
 .lbl-short { display: none; }
 .linkbtn { all: unset; cursor: pointer; font-size: 12px; color: var(--color-accent-700); text-decoration: underline; text-underline-offset: 3px; }
 .linkbtn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }

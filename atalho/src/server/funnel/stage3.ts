@@ -47,7 +47,8 @@ export async function runStage3(
   cand: CandidateRow,
   prefs: UserPrefs,
   now: string,
-  opts: { recheck?: boolean } = {},
+  /** `from`: the airports the user asked to have this trip priced from. */
+  opts: { recheck?: boolean; from?: string[] } = {},
 ): Promise<Stage3Outcome> {
   // Funnel gate: detailed searches are only for candidates Stage 2 promoted.
   const allowed = cand.status === 'promoted' || (opts.recheck && cand.status === 'detailed');
@@ -79,11 +80,15 @@ export async function runStage3(
   // A — conventional: one ticket to the destination. If the cheapest fare
   // leaves from an airport that isn't one of the user's home airports, A is
   // re-priced from home, and the discovered ticket becomes C's international leg.
+  // Not when the user asked for an airport, nor when a recheck finds A already
+  // priced from the airport the fare was seen at.
   const candOrigins = cand.origin ? [cand.origin] : cand.origins;
   const homeSet = new Set(prefs.homeAirports);
-  let a = await search(candOrigins, [cand.dest], cand.departDate, ret);
+  const previous = opts.recheck ? store.dealByCandidate(cand.id)?.comparison.strategies.find((s) => s.kind === 'conventional')?.legs[0]?.from : undefined;
+  const fixed = opts.from?.length ? opts.from : previous && candOrigins.includes(previous) ? [previous] : null;
+  let a = await search(fixed ?? candOrigins, [cand.dest], cand.departDate, ret);
   let discovered: TicketIn | null = null;
-  if (homeSet.size && a && a !== 'error' && !homeSet.has(a.segments[0].from)) {
+  if (!fixed && homeSet.size && a && a !== 'error' && !homeSet.has(a.segments[0].from)) {
     const fromHome = await search(prefs.homeAirports, [cand.dest], cand.departDate, ret);
     // Nothing from home: keep the discovered route so the deal itself isn't lost.
     if (fromHome && fromHome !== 'error') { discovered = a; a = fromHome; }

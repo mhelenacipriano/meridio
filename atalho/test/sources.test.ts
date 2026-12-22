@@ -140,3 +140,29 @@ describe('Skyscanner comparison', () => {
     expect(s.used()).toBe(0);
   });
 });
+
+describe('checking the full price of a fare', () => {
+  it('prices it from the airport it was seen at, not from a saved one, and keeps it on recheck', async () => {
+    const { d, store, clock } = makeDiscovery();
+    store.setPrefs({ ...d.prefs(), homeAirports: ['REC', 'GIG'], anyBrazilianAirport: true });
+    const row = { observedAt: clock(), dest: 'LIS', destName: 'Lisbon', country: 'PT', region: 'europe' as const, windowMonths: 3 as const,
+      tripType: 'round_trip' as const, departDate: '2027-02-10', returnDate: '2027-02-20', price: 3000, typical: null, stops: 0, durationMin: null, engine: 'deals' as const };
+    store.addObservations([{ ...row, origin: 'GRU', origins: ['GRU'], provider: 'travelpayouts' }]);
+    const dates = { depart: '2027-02-10', ret: '2027-02-20' };
+    const departure = (id: string) => store.deal(id)!.comparison.strategies.find((s) => s.kind === 'conventional')!.legs[0].from;
+
+    const res = await d.checkFare('LIS', ['GRU'], undefined, dates);
+    expect(res.state).toBe('deal');
+    const id = (res as { dealId: string }).dealId;
+    expect(departure(id)).toBe('GRU');
+
+    await d.detail(store.candidate(store.deal(id)!.candidateId)!, d.prefs(), true);
+    expect(departure(id)).toBe('GRU');
+
+    // A checked trip from GRU doesn't answer for another airport.
+    store.addObservations([{ ...row, origin: 'REC', origins: ['REC'], provider: 'serpapi' }]);
+    const other = await d.checkFare('LIS', ['REC'], undefined, dates);
+    expect((other as { dealId: string }).dealId).not.toBe(id);
+    expect(departure((other as { dealId: string }).dealId)).toBe('REC');
+  });
+});

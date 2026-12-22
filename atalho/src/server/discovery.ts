@@ -10,7 +10,7 @@ import { detectAndRecover } from './coverage/gaps';
 import { yieldLookup } from './coverage/metrics';
 import { isExceptional } from './funnel/baseline';
 import { promoteGateways } from './funnel/gateways';
-import { enabledAirports, planStage1, runStage1, toObservation } from './funnel/stage1';
+import { enabledAirports, planStage1, runStage1, toObservation, type Stage1Result } from './funnel/stage1';
 import { runStage2, toCandidate } from './funnel/stage2';
 import { runStage3 } from './funnel/stage3';
 import { ProviderHub } from './providers/hub';
@@ -19,7 +19,7 @@ import { periodOf, type CandidateRow, type DealRow, type Store } from './store/d
 
 export interface CycleSummary {
   at: string;
-  stage1: { queries: number; credits: number; observations: number; statuses: Record<string, number> };
+  stage1: Omit<Stage1Result, 'observations'> & { observations: number };
   stage2: { promoted: number; rejected: number };
   stage3: { detailed: number; credits: number; failed: number };
   deals: { total: number; exceptional: number };
@@ -100,7 +100,7 @@ export class Discovery {
 
     return {
       at: start,
-      stage1: { queries: s1.queries, credits: s1.credits, observations: s1.observations.length, statuses: s1.statuses },
+      stage1: { ...s1, observations: s1.observations.length },
       stage2: { promoted: s2.promoted.length, rejected: s2.rejected.length },
       stage3: { detailed, credits: s3credits, failed },
       deals: { total: detailed, exceptional },

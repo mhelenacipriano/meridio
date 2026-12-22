@@ -77,7 +77,7 @@ function checkedTrips(d: Discovery, f: FeedFilters, notice: string | null): Fare
       departDate: c.departDate, returnDate: c.returnDate, tripType: c.tripType, price: card.price, baseline: card.typical,
       usualSource: card.baselineSource === 'route_history' ? 'history' : card.baselineSource === 'provider_typical' ? 'provider' : 'region',
       pctBelow: 1 - card.price / card.typical, stops: s.separateTickets ? null : s.legs.length - 1, durationMin: s.doorToDoorMin,
-      dealId: deal.id, separateTickets: s.separateTickets,
+      dealId: deal.id, separateTickets: s.separateTickets, seenAt: deal.checkedAt,
     };
     // One line per trip: the cheapest, then the most recently checked.
     const cur = byTrip.get(key);
@@ -118,12 +118,10 @@ export function feed(d: Discovery, f: FeedFilters): FeedResponse & { notice: str
   return {
     region: f.region,
     fares: fareList(d, f, notice),
-    gateways: f.region === 'europe'
-      ? cheapEntries(d.cfg, d.store, now, { origins: sel ? [...sel] : undefined, window: f.window }).map((g) => {
-        const deal = d.liveDealFor(g.code, f.window);
-        return { ...g, dealId: deal?.id ?? null, dealPrice: deal?.bestTotal ?? null };
-      })
-      : [],
+    gateways: cheapEntries(d.cfg, d.store, now, { region: f.region, origins: sel ? [...sel] : undefined, window: f.window }).map((g) => {
+      const deal = d.liveDealFor(g.code, f.window);
+      return { ...g, dealId: deal?.id ?? null, dealPrice: deal?.bestTotal ?? null };
+    }),
     updatedAt: updated,
     coverage: {
       status: last ? (last.status as FeedResponse['coverage']['status']) : 'unknown',

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { dateRange } from '../shared/dates';
-import type { FareRow } from '../shared/types';
-import { filterFares, isDeal, NO_FILTER, type FareListFilter, type FareSort } from './fares';
-import { brl, dur } from './format';
+import type { FareRow, WindowMonths } from '../shared/types';
+import { api } from './client';
+import { byDestination, filterFares, flightOrigins, isDeal, NO_FILTER, type FareListFilter, type FareSort } from './fares';
+import { ago, brl, dur, flightsLink } from './format';
 
 const PAGE = 30;
 
@@ -17,15 +18,65 @@ function compared(f: FareRow, region: string) {
   return n > 0 ? `${n}% below${than}` : n < 0 ? `${-n}% above${than}` : `about${than}`;
 }
 
-/** Every fare for the chosen region, with its own search, filters and order. */
-export function FareList({ fares, region, minPctBelow, onOpen }: { fares: FareRow[]; region: string; minPctBelow: number; onOpen: (f: FareRow) => void }) {
+interface Context { region: string; minPctBelow: number; airports: string[] | 'any'; window: WindowMonths }
+
+function Versus({ f, region, minPctBelow }: { f: FareRow } & Pick<Context, 'region' | 'minPctBelow'>) {
+  const deal = isDeal(f, minPctBelow);
+  return <span className="fare-vs"><span className={deal ? 'fare-deal' : ''}>{compared(f, region)}{deal ? ' · deal' : ''}</span></span>;
+}
+
+/** One fare inside an open destination, with its own ways to check it. */
+function FareLine({ f, city, region, minPctBelow, airports, window: months }: { f: FareRow; city: string } & Context) {
+  const [state, setState] = useState<{ kind: 'idle' } | { kind: 'checking' } | { kind: 'error'; message: string }>({ kind: 'idle' });
+  const origins = flightOrigins(f, airports);
+  const dates = dateRange(f.departDate, f.returnDate);
+
+  const check = async () => {
+    setState({ kind: 'checking' });
+    try {
+      const r = await api.checkFare(f.code, f.from ? [f.from] : airports, months, f);
+      if (r.state === 'deal') location.hash = `#/deal/${r.dealId}`;
+      else setState({ kind: 'error', message: r.message });
+    } catch (e) {
+      setState({ kind: 'error', message: (e as Error).message });
+    }
+  };
+
+  return (
+    <li className="line">
+      <span className="line-from">
+        <strong>{f.from ?? f.origins.join(' / ')}</strong>
+        {!f.from && <span>One of these; our scan didn't say which</span>}
+      </span>
+      <span className="line-when">{dates}<span>{flight(f)}</span></span>
+      <span className="line-vs"><Versus f={f} region={region} minPctBelow={minPctBelow} /><span>{f.dealId ? 'checked' : 'seen'} {ago(f.seenAt)}</span></span>
+      <span className="fare-price">{brl(f.price)}<small>{f.dealId ? 'total with bags' : f.tripType === 'one_way' ? 'one-way' : 'round trip'}</small></span>
+      <span className="line-actions">
+        {f.dealId
+          ? <a className="btn btn-primary" href={`#/deal/${f.dealId}`}>Open checked trip</a>
+          : <button className="btn btn-primary" onClick={check} disabled={state.kind === 'checking'} aria-busy={state.kind === 'checking'}>{state.kind === 'checking' ? 'Checking…' : 'Check full price'}</button>}
+        {origins.map((from) => (
+          <a key={from} className="line-link" target="_blank" rel="noreferrer" aria-label={`Check ${city} from ${from}, ${dates}, on Google Flights`}
+            href={flightsLink({ from, to: f.code, departDate: f.departDate, returnDate: f.returnDate })}>Google Flights from {from} ↗</a>
+        ))}
+      </span>
+      {state.kind === 'error' && <div className="notice notice-error line-error" role="alert">{state.message}</div>}
+    </li>
+  );
+}
+
+/** Every fare for the chosen region, one row per destination, with its own search, filters and order. */
+export function FareList({ fares, ...ctx }: { fares: FareRow[] } & Context) {
+  const { region, minPctBelow } = ctx;
   const [filter, setFilter] = useState<FareListFilter>(NO_FILTER);
   const [shown, setShown] = useState(PAGE);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const set = (p: Partial<FareListFilter>) => { setFilter({ ...filter, ...p }); setShown(PAGE); };
+  const toggle = (code: string) => { const next = new Set(open); if (!next.delete(code)) next.add(code); setOpen(next); };
   const countries = [...new Set(fares.map((f) => f.country).filter(Boolean))].sort();
   // A country that is no longer in the list (other airports or dates) stops filtering.
   const active = countries.includes(filter.country) ? filter : { ...filter, country: '' };
-  const list = filterFares(fares, active, minPctBelow);
+  const groups = byDestination(filterFares(fares, active, minPctBelow));
 
   return (
     <>
@@ -55,7 +106,7 @@ export function FareList({ fares, region, minPctBelow, onOpen }: { fares: FareRo
         </div>
       </div>
 
-      {list.length === 0 ? (
+      {groups.length === 0 ? (
         <div className="fare-none" role="status">
           <span>{filter.dealsOnly ? `No fare here is ${Math.round(minPctBelow * 100)}% or more below usual right now.` : 'No fares match these filters.'}</span>
           <button className="btn btn-secondary" onClick={() => set({ ...NO_FILTER, sort: filter.sort })}>Clear list filters</button>
@@ -66,29 +117,34 @@ export function FareList({ fares, region, minPctBelow, onOpen }: { fares: FareRo
             <span>Destination</span><span>Dates</span><span>From</span><span>Flight</span><span>Compared with usual</span><span className="fare-price">Round trip</span><span />
           </div>
           <ul>
-            {list.slice(0, shown).map((f) => {
-              const deal = isDeal(f, minPctBelow);
-              const inner = (
-                <>
-                  <span className="fare-dest"><strong>{f.city}</strong><span>{[f.country, f.code].filter(Boolean).join(' · ')}</span></span>
-                  <span className="fare-dates">{dateRange(f.departDate, f.returnDate)}</span>
-                  <span className="fare-from"><span className="fare-word">from </span>{f.from ?? f.origins.join('/')}</span>
-                  <span className="fare-flight">{flight(f)}</span>
-                  <span className="fare-vs"><span className={deal ? 'fare-deal' : ''}>{compared(f, region)}{deal ? ' · deal' : ''}</span></span>
-                  <span className="fare-price">{brl(f.price)}{f.dealId && <small>total with bags</small>}</span>
-                  <span className="fare-go">{f.dealId ? 'Open checked trip' : 'See fare'} <span aria-hidden>→</span></span>
-                </>
-              );
+            {groups.slice(0, shown).map(({ code, fares: inGroup }) => {
+              // The row shows the best fare under the chosen order.
+              const f = inGroup[0];
+              const expanded = open.has(code);
               return (
-                <li key={f.key}>
-                  {f.dealId
-                    ? <a className="fare" href={`#/deal/${f.dealId}`}>{inner}</a>
-                    : <button className="fare" onClick={() => onOpen(f)} aria-haspopup="dialog">{inner}</button>}
+                <li key={code} data-open={expanded}>
+                  <button className="fare" onClick={() => toggle(code)} aria-expanded={expanded} aria-controls={`fares-${code}`}>
+                    <span className="fare-dest"><strong>{f.city}</strong><span>{[f.country, code].filter(Boolean).join(' · ')}</span></span>
+                    <span className="fare-dates">{dateRange(f.departDate, f.returnDate)}</span>
+                    <span className="fare-from"><span className="fare-word">from </span>{f.from ?? f.origins.join('/')}</span>
+                    <span className="fare-flight">{flight(f)}</span>
+                    <Versus f={f} region={region} minPctBelow={minPctBelow} />
+                    <span className="fare-price">{brl(f.price)}{f.dealId && <small>total with bags</small>}</span>
+                    <span className="fare-go">{expanded ? 'Hide' : inGroup.length > 1 ? `See ${inGroup.length} fares` : 'See fare'} <span aria-hidden>{expanded ? '▴' : '▾'}</span></span>
+                  </button>
+                  {expanded && (
+                    <div className="lines" id={`fares-${code}`}>
+                      <ul aria-label={`Fares to ${f.city}`}>
+                        {inGroup.map((x) => <FareLine key={x.key} f={x} city={f.city} {...ctx} />)}
+                      </ul>
+                      <p className="lines-note">Google Flights is free to open and shows today's price, which may differ. “Check full price” looks up bags and routes here and uses a few of this month's searches.</p>
+                    </div>
+                  )}
                 </li>
               );
             })}
           </ul>
-          {list.length > shown && <button className="btn btn-secondary fare-more" onClick={() => setShown(shown + PAGE)}>Show {Math.min(PAGE, list.length - shown)} more</button>}
+          {groups.length > shown && <button className="btn btn-secondary fare-more" onClick={() => setShown(shown + PAGE)}>Show {Math.min(PAGE, groups.length - shown)} more</button>}
         </div>
       )}
     </>

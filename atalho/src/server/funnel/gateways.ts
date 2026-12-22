@@ -62,17 +62,18 @@ export function listFares(cfg: Config, store: Store, now: string, region: Region
       return {
         key, code: o.dest, city: o.destName, from: knownFrom(o), origins: o.origins, departDate: o.departDate, returnDate: o.returnDate,
         tripType: o.tripType, price: o.price, ...u, pctBelow: 1 - o.price / u.baseline, stops: o.stops, durationMin: o.durationMin,
+        seenAt: o.observedAt,
       };
     })
     .sort((a, b) => a.price - b.price);
 }
 
 /**
- * Cheapest current fare per European entry airport. Considers every airport
- * seen, not only monitored ones.
+ * Cheapest current fare per entry airport of a region (Europe unless said
+ * otherwise). Considers every airport seen, not only monitored ones.
  */
-export function cheapEntries(cfg: Config, store: Store, now: string, opts: FareFilters & { limit?: number } = {}): GatewayEntry[] {
-  const { all, current, fits, week, usual } = currentFares(cfg, store, now, 'europe', opts);
+export function cheapEntries(cfg: Config, store: Store, now: string, opts: FareFilters & { region?: RegionId; limit?: number } = {}): GatewayEntry[] {
+  const { all, current, fits, week, usual } = currentFares(cfg, store, now, opts.region ?? 'europe', opts);
   if (!current.length) return [];
   const twoWeeks = new Date(Date.parse(now) - 14 * 864e5).toISOString();
   const monitored = new Map(store.gateways().map((g) => [g.code, g.source]));

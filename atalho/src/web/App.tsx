@@ -4,6 +4,7 @@ import { DealScreen } from './screens/Deal';
 import { FeedScreen } from './screens/Feed';
 import { Health } from './screens/Health';
 import { Saved } from './screens/Saved';
+import { Mark } from './ui';
 
 type Route = { name: 'feed' } | { name: 'deal'; id: string } | { name: 'health' } | { name: 'alerts' } | { name: 'saved' };
 
@@ -24,25 +25,20 @@ export function App() {
     addEventListener('hashchange', on);
     return () => removeEventListener('hashchange', on);
   }, []);
-  const internal = route.name === 'health';
   const cur = (n: Route['name']) => (route.name === n || (n === 'feed' && route.name === 'deal') ? 'page' : undefined);
   return (
     <div className="page">
-      <nav className="nav topnav" aria-label="Main">
-        <a className="nav-brand brand" href="#/" style={{ textDecoration: 'none', color: 'inherit' }}><span className="brand-mark" aria-hidden />Meridio{internal && <span className="tag tag-neutral">Internal</span>}</a>
-        <a href="#/" aria-current={cur('feed')}>Deals</a>
-        <a href="#/saved" aria-current={cur('saved')}>Saved</a>
-        <a href="#/alerts" aria-current={cur('alerts')}>Alerts</a>
-      </nav>
-      <nav className="mnav" aria-label="Main">
-        <a className="mnav-brand" href="#/"><span className="brand-mark" aria-hidden />Meridio</a>
-        <a href="#/" aria-current={cur('feed')}>Deals</a>
-        <a href="#/saved" aria-current={cur('saved')}>Saved</a>
-        <a href="#/alerts" aria-current={cur('alerts')}>Alerts</a>
+      <nav className="topnav" aria-label="Main">
+        <a className="brand" href="#/"><Mark />Meridio</a>
+        <div className="topnav-links">
+          <a href="#/" aria-current={cur('feed')}>Deals</a>
+          <a href="#/saved" aria-current={cur('saved')}>Saved</a>
+          <a href="#/alerts" aria-current={cur('alerts')}>Alerts</a>
+        </div>
       </nav>
       <main>
         {route.name === 'feed' && <FeedScreen />}
-        {route.name === 'deal' && <DealScreen id={route.id} />}
+        {route.name === 'deal' && <DealScreen key={route.id} id={route.id} />}
         {route.name === 'health' && <Health />}
         {route.name === 'alerts' && <Alerts />}
         {route.name === 'saved' && <Saved />}

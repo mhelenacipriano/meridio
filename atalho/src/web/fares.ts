@@ -1,4 +1,4 @@
-import type { FareRow } from '../shared/types';
+import type { DealCard, FareRow } from '../shared/types';
 import { plain } from './AirportPicker';
 
 export type FareSort = 'price' | 'discount';
@@ -33,7 +33,7 @@ export function byDestination(list: FareRow[]): { code: string; fares: FareRow[]
 }
 
 /** A cached lead is never called a deal until it has been confirmed. */
-export const isDeal = (f: FareRow, minPctBelow: number) => !f.cached && f.pctBelow >= minPctBelow;
+export const isDeal = (f: Pick<FareRow, 'cached' | 'pctBelow'>, minPctBelow: number) => !f.cached && f.pctBelow >= minPctBelow;
 
 export function filterFares(fares: FareRow[], x: FareListFilter, minPctBelow: number): FareRow[] {
   const q = plain(x.search.trim());
@@ -44,4 +44,19 @@ export function filterFares(fares: FareRow[], x: FareListFilter, minPctBelow: nu
       && (!x.dealsOnly || isDeal(f, minPctBelow))
       && (!x.directOnly || f.stops === 0))
     .sort((a, b) => (x.sort === 'discount' ? b.pctBelow - a.pctBelow : 0) || a.price - b.price);
+}
+
+/** Whether a usual price is this route's own, or only an average for the whole region. */
+export type Usual = 'own' | 'average';
+export const usualOf = (source: FareRow['usualSource'] | DealCard['baselineSource']): Usual =>
+  (source === 'history' || source === 'provider' || source === 'route_history' || source === 'provider_typical' ? 'own' : 'average');
+
+/**
+ * A fare against what it usually costs. The usual price is crossed out only when it is this
+ * route's own and the fare beats it: a regional average was never the price of this trip.
+ */
+export function versusUsual(price: number, baseline: number, usual: Usual) {
+  const pct = baseline > 0 ? Math.round((1 - price / baseline) * 100) : 0;
+  const direction = pct > 0 ? 'under' as const : pct < 0 ? 'over' as const : 'same' as const;
+  return { direction, amount: Math.abs(Math.round(baseline) - Math.round(price)), crossOut: usual === 'own' && direction === 'under' };
 }

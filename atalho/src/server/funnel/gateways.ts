@@ -39,7 +39,8 @@ export function cheapEntries(cfg: Config, store: Store, now: string, opts: { ori
     out.push({
       code,
       city: o.destName,
-      from: o.origin ?? o.origins[0],
+      from: o.origin ?? (o.origins.length === 1 ? o.origins[0] : null),
+      origins: o.origins,
       price: o.price,
       baseline: Math.round(own),
       pctBelow: 1 - o.price / own,

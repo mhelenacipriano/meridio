@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { dateRange } from '../../shared/dates';
 import type { DealCard, DealTag, GatewayEntry, RegionId, TripType, WindowMonths } from '../../shared/types';
 import { api, type Feed, type FeedQuery, type Meta } from '../client';
+import { AirportPicker } from '../AirportPicker';
 import { ago, brl, clock, dur, flightsLink } from '../format';
 
 const TAG_CLASS: Record<DealTag, string> = {
@@ -67,6 +68,19 @@ function Seg<T extends string | number>({ label, value, options, onChange }: { l
   );
 }
 
+/** Airports to offer a Google Flights search from: the fare's own, or the likely ones when the scan didn't say. */
+const flightOrigins = (g: GatewayEntry, airports: string[] | 'any') => {
+  if (g.from) return [g.from];
+  const mine = airports === 'any' ? g.origins : g.origins.filter((o) => airports.includes(o));
+  return mine.length ? mine : g.origins;
+};
+
+/** How a fare compares with its usual price, in words. */
+const vsUsual = (pctBelow: number) => {
+  const n = Math.round(pctBelow * 100);
+  return n > 0 ? `${n}% below usual` : n < 0 ? `${-n}% above usual` : 'about the usual price';
+};
+
 /** A fare seen in broad discovery that hasn't been checked in detail yet. */
 function FareSheet({ g, airports, window: months, onClose }: { g: GatewayEntry | null; airports: string[] | 'any'; window: WindowMonths; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -100,12 +114,13 @@ function FareSheet({ g, airports, window: months, onClose }: { g: GatewayEntry |
             <button className="sheet-x" aria-label="Close" onClick={() => ref.current?.close()} disabled={state.kind === 'checking'}>×</button>
           </div>
           <h2 id="sheet-title" className="sheet-title">{g.city} <span>{g.code}</span></h2>
-          <p className="sheet-sub">From {g.from} · {tripLabel(g.tripType)} · {dateRange(g.departDate, g.returnDate)}</p>
+          <p className="sheet-sub">From {g.from ?? g.origins.join(' or ')} · {tripLabel(g.tripType)} · {dateRange(g.departDate, g.returnDate)}</p>
           <div className="price-row">
             <span className="price">{brl(g.price)}</span>
             <span className="typical">usually <s>{brl(g.baseline)}</s></span>
           </div>
-          <span className="badge" style={{ alignSelf: 'flex-start' }}>{Math.round(g.pctBelow * 100)}% below usual</span>
+          <span className="badge" style={{ alignSelf: 'flex-start' }}>{vsUsual(g.pctBelow)}</span>
+          {!g.from && <p className="sheet-note">Our scan asked about {g.origins.join(', ')} together and wasn't told which one this fare leaves from. Checking the full price finds out.</p>}
           <p className="sheet-note">
             This is the lowest fare our broad scan saw in the last 7 days. We haven't checked the full trip yet: exact times, baggage,
             connections, or whether a separate-ticket route is cheaper.
@@ -125,9 +140,11 @@ function FareSheet({ g, airports, window: months, onClose }: { g: GatewayEntry |
                   {state.kind === 'checking' ? 'Checking live prices…' : 'Check full price & options'}
                 </button>
               )}
-            <a className="btn btn-secondary" href={flightsLink({ from: g.from, to: g.code, departDate: g.departDate, returnDate: g.returnDate })} target="_blank" rel="noreferrer">
-              Open in Google Flights ↗
-            </a>
+            {flightOrigins(g, airports).map((from) => (
+              <a key={from} className="btn btn-secondary" href={flightsLink({ from, to: g.code, departDate: g.departDate, returnDate: g.returnDate })} target="_blank" rel="noreferrer">
+                {g.from ? 'Open in Google Flights' : `Google Flights from ${from}`} ↗
+              </a>
+            ))}
           </div>
           {!g.dealId && <span className="small">{state.kind === 'checking' ? 'This can take up to a minute.' : 'Checking uses a few searches from this month’s budget.'}</span>}
         </div>
@@ -136,12 +153,12 @@ function FareSheet({ g, airports, window: months, onClose }: { g: GatewayEntry |
   );
 }
 
-function Gateways({ feed, when, onOpen, onWiden }: { feed: Feed; when: string; onOpen: (g: GatewayEntry) => void; onWiden: (() => void) | null }) {
+function Gateways({ feed, when, dealPct, onOpen, onWiden }: { feed: Feed; when: string; dealPct: number; onOpen: (g: GatewayEntry) => void; onWiden: (() => void) | null }) {
   return (
     <section className="strip" aria-labelledby="strip-title">
       <div className="strip-head">
         <h3 id="strip-title">Cheapest way into Europe right now</h3>
-        <span>Lowest fare per entry airport for departures in the next {when}, seen in the last 7 days.</span>
+        <span>Cheapest seen for departures in the next {when}. Not all are deals: a deal is at least {dealPct}% below usual.</span>
       </div>
       {feed.gateways.length === 0 && (
         <div className="strip-empty">
@@ -155,16 +172,16 @@ function Gateways({ feed, when, onOpen, onWiden }: { feed: Feed; when: string; o
             <>
               <span className="gw-rank">0{i + 1}{g.monitored === 'unmonitored' ? ' · new' : ''}</span>
               <span className="gw-code">{g.code}</span>
-              <span className="gw-city">{g.city} · from {g.from}</span>
+              <span className="gw-city">{g.city} · from {g.from ?? g.origins.join('/')}</span>
               <span className="gw-price">{brl(g.price)}</span>
-              <span className="gw-delta">{Math.round(g.pctBelow * 100)}% below usual · {dateRange(g.departDate, g.returnDate).replace(/ \d{4}$/, '')}</span>
+              <span className="gw-delta">{vsUsual(g.pctBelow)} · {dateRange(g.departDate, g.returnDate).replace(/ \d{4}$/, '')}</span>
               <span className="gw-cta">See this fare <span aria-hidden>→</span></span>
             </>
           );
           return (
             <li key={g.code}>
               <button className="gw" onClick={() => onOpen(g)} aria-haspopup="dialog"
-                aria-label={`${g.city}, ${brl(g.price)} from ${g.from}, ${Math.round(g.pctBelow * 100)}% below usual. See this fare`}>{inner}</button>
+                aria-label={`${g.city}, ${brl(g.price)} from ${g.from ?? g.origins.join(' or ')}, ${vsUsual(g.pctBelow)}. See this fare`}>{inner}</button>
             </li>
           );
         })}
@@ -181,7 +198,6 @@ export function FeedScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [editAirports, setEditAirports] = useState(false);
   const [sheet, setSheet] = useState<GatewayEntry | null>(null);
   const [retrying, setRetrying] = useState(false);
   const seq = useRef(0);
@@ -260,11 +276,7 @@ export function FeedScreen() {
                 <label className="seg-opt"><input type="radio" name="from" checked={!any} onChange={() => set({ airports: mine })} />My airports</label>
                 <label className="seg-opt"><input type="radio" name="from" checked={any} onChange={() => set({ airports: 'any' })} />Any Brazilian airport</label>
               </div>
-              {!any && (
-                <button className="linkbtn" aria-expanded={editAirports} onClick={() => setEditAirports(!editAirports)}>
-                  {mine.join(', ')} · {editAirports ? 'done' : 'change'}
-                </button>
-              )}
+              {!any && <AirportPicker airports={meta.airports} selected={mine} onToggle={toggle} />}
             </div>
             <Seg label="When" value={q.window} options={meta.windows.map((w) => ({ id: w, label: winLabel(w), short: `${w} mo` }))} onChange={(w) => set({ window: w as WindowMonths })} />
             <div className="fgroup">
@@ -273,22 +285,10 @@ export function FeedScreen() {
             </div>
             <Switch on={q.sep} onClick={() => set({ sep: !q.sep })} hint="Often cheaper; you handle the connections">Include separate tickets</Switch>
           </div>
-          {!any && editAirports && (
-            <div className="airport-picker">
-              <span className="filter-label" id="ap-label">Your airports. We'll show deals departing from these.</span>
-              <div className="chips" role="group" aria-labelledby="ap-label">
-                {meta.airports.map((a) => (
-                  <button key={a.code} className="chip" aria-pressed={mine.includes(a.code)} onClick={() => toggle(a.code)}>
-                    <strong>{a.code}</strong> <span className="chip-city">{a.city}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </section>
 
-      {q.region === 'europe' && feed && <Gateways feed={feed} when={q.window === 1 ? 'month' : winLabel(q.window)} onOpen={setSheet} onWiden={q.window < 12 ? () => set({ window: 12 as WindowMonths }) : null} />}
+      {q.region === 'europe' && feed && <Gateways feed={feed} dealPct={Math.round(meta.minPctBelow * 100)} when={q.window === 1 ? 'month' : winLabel(q.window)} onOpen={setSheet} onWiden={q.window < 12 ? () => set({ window: 12 as WindowMonths }) : null} />}
       <FareSheet g={sheet} airports={q.airports} window={q.window} onClose={() => setSheet(null)} />
 
       <section className="deals" aria-live="polite" aria-busy={loading} aria-labelledby="deals-title">
@@ -325,7 +325,7 @@ export function FeedScreen() {
               <div className="empty">
                 <h3>No deals match these filters right now</h3>
                 <p>
-                  We're getting fares for {scope}, but none are far enough below their usual price to show.
+                  We're getting fares for {scope}, but none is {Math.round(meta.minPctBelow * 100)}% or more below its usual price, so none counts as a deal yet.
                   {feed.more.anyAirport + feed.more.window12 > 0 ? ' Wider filters have some:' : ' Widen the filters, or check back after the next scan.'}
                 </p>
                 <div className="row">

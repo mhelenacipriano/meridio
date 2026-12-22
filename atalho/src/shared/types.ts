@@ -61,7 +61,10 @@ export type BaselineSource = 'route_history' | 'regional_median' | 'provider_typ
 export interface GatewayEntry {
   code: string;
   city: string;
-  from: string;
+  /** Departure airport, or null when the fare came from a search of several and the source didn't say which. */
+  from: string | null;
+  /** The airports that search covered. */
+  origins: string[];
   price: number;
   baseline: number;
   pctBelow: number;

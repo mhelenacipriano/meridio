@@ -124,51 +124,33 @@ function Cheapest({ list, title, newAirports, when, dealPct, onOpen, onWiden }: 
   const isNew = (g: GatewayEntry) => (newAirports && g.monitored === 'unmonitored' ? ' · new' : '');
   const from = (g: GatewayEntry) => g.from ?? g.origins.join('/');
   const label = ({ g, usual }: Ranked) => `${g.city}, ${brl(g.price)} from ${g.from ?? g.origins.join(' or ')}, ${usual === 'own' ? 'usually' : 'average'} ${brl(g.baseline)}. See this fare`;
-  const [lead, ...rest] = list;
   return (
     <section className="cheapest" aria-labelledby="cheapest-title">
       <div className="cheapest-head">
-        <h2 id="cheapest-title" className="eyebrow">{title}</h2>
+        <h2 id="cheapest-title">{title}</h2>
         <p className="cheapest-note">Cheapest seen for departures in the next {when}. Not all are deals: a deal is at least {dealPct}% below usual.</p>
       </div>
-      {!lead && (
+      {!list.length && (
         <div className="quiet">
           <p>No fares seen yet for departures in the next {when}.</p>
           {onWiden && <button className="btn btn-secondary" onClick={onWiden}>Look 12 months ahead</button>}
         </div>
       )}
-      {lead && (
-        <div className="cheapest-grid">
-          <button className="lead" onClick={() => onOpen(lead.g)} aria-haspopup="dialog" aria-label={label(lead)}>
-            <span className="lead-top">
-              <span className="lead-where">
-                <span className="lead-city">{lead.g.city}</span>
-                <span className="meta">{lead.g.code} · from {from(lead.g)} · {tripNote(lead.g)}{isNew(lead.g)}</span>
-              </span>
-              <span className="lead-price"><Was price={lead.g.price} baseline={lead.g.baseline} usual={lead.usual} /><span className="price">{brl(lead.g.price)}</span></span>
-            </span>
-            <span className="lead-foot">
-              <span className="lead-saving">
-                <Saving price={lead.g.price} baseline={lead.g.baseline} usual={lead.usual} red={lead.red} />
-                {lead.usual === 'own' && lead.g.price < lead.g.baseline && <span className="meta">on the usual price</span>}
-              </span>
-              <span className="btn btn-primary" aria-hidden>See this fare</span>
-            </span>
-          </button>
-          <ol className="ranked">
-            {rest.map((r, i) => (
-              <li key={r.g.code}>
-                <button onClick={() => onOpen(r.g)} aria-haspopup="dialog" aria-label={label(r)}>
-                  <span className="rank">{i + 2}</span>
-                  <span className="ranked-where"><strong>{r.g.city}</strong><span className="meta">{from(r.g)} · {tripNote(r.g)}{isNew(r.g)}</span></span>
-                  <Saving price={r.g.price} baseline={r.g.baseline} usual={r.usual} red={r.red} />
-                  <span className="ranked-price"><Was price={r.g.price} baseline={r.g.baseline} usual={r.usual} /><span className="price">{brl(r.g.price)}</span></span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
+      <ol className="strip">
+        {list.map(({ g, usual, red }, i) => (
+          <li key={g.code}>
+            <button onClick={() => onOpen(g)} aria-haspopup="dialog" aria-label={label({ g, usual, red })}>
+              <span className="strip-rank">{String(i + 1).padStart(2, '0')}{isNew(g)}</span>
+              <span className="strip-code">{g.code}</span>
+              <span className="strip-city">{g.city} · from {from(g)}</span>
+              <span className="strip-price"><Was price={g.price} baseline={g.baseline} usual={usual} /><span className="price">{brl(g.price)}</span></span>
+              <Saving price={g.price} baseline={g.baseline} usual={usual} red={red} />
+              <span className="strip-city">{tripNote(g)}</span>
+              <span className="strip-cta">See this fare <span aria-hidden>→</span></span>
+            </button>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }

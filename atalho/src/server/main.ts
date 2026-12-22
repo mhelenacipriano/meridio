@@ -42,6 +42,8 @@ async function main() {
     const gone = store.purgeMockData();
     if (gone.searches || gone.observations) console.warn(`[atalho] live data: removed demo data (${gone.deals} deals, ${gone.observations} fares, ${gone.searches} searches and their credits)`);
   }
+  console.log('[atalho] stored (last 7 days)', JSON.stringify(store.summary(new Date(Date.now() - 7 * 864e5).toISOString())));
+  store.forgetFailedSearches();
   const d = new Discovery(cfg, store, list);
   const monthly = cfg.budget.monthlyCredits;
   if (monthly === 0) console.warn('[atalho] searches are PAUSED: ATALHO_MONTHLY_CREDITS is 0. Set it to your plan\'s monthly searches (e.g. 250) to start discovery.');

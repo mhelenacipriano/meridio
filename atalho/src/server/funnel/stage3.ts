@@ -4,6 +4,7 @@
 // onward), C (domestic positioning) and B+C, within a per-candidate credit cap,
 // and only tries B/C when Stage 1 data suggests they can save money.
 
+import { addDays } from '../../shared/dates';
 import type { ComparisonOut, LedgerAccount } from '../../shared/types';
 import type { Config } from '../config/load';
 import { compareStrategies, recommendation, type CompareContext, type StrategyIn, type TicketIn } from '../costing/compare';
@@ -164,8 +165,4 @@ export async function runStage3(
     checkedAt: now, strategies: results, recommendation: recommendation(results),
   };
   return { comparison, credits: spent, conventionalStatus: a === 'error' ? 'error' : a ? 'ok' : 'empty' };
-}
-
-function addDays(iso: string, d: number) {
-  return new Date(Date.parse(iso + 'T00:00:00Z') + d * 864e5).toISOString().slice(0, 10);
 }

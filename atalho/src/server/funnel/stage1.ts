@@ -1,7 +1,7 @@
 // Stage 1 — broad discovery (cheap, wide).
-//   • google_travel_explore per departure group × region × month slice
-//     (one month=0 query covers the next six months, i.e. the 1/3/6 windows;
-//     months 7–12 are separate slices for the 9/12 windows)
+//   • google_travel_explore per departure group × region. month=0 covers the
+//     next six months (the 1/3/6 windows); SerpApi rejects any month beyond
+//     that, so the 9/12 windows are filled by deals results only.
 //   • google_flights_deals per departure airport (price-anomaly discovery)
 // Queries are ranked by expected value and run until each bucket's cycle
 // allowance is used. Fresh cached queries are skipped: no repeat spending.
@@ -52,21 +52,11 @@ export function departureGroups(cfg: Config): string[][] {
   return groups.filter((g) => g.length);
 }
 
-/** Calendar month numbers 7..12 months ahead, tagged with the window they serve. */
-export function farMonths(todayIso: string): { month: number; window: WindowMonths }[] {
-  const m0 = new Date(todayIso).getUTCMonth(); // 0-based
-  const out: { month: number; window: WindowMonths }[] = [];
-  for (let ahead = 7; ahead <= 12; ahead++) out.push({ month: ((m0 + ahead) % 12) + 1, window: ahead <= 9 ? 9 : 12 });
-  return out;
-}
-
 export function planStage1(cfg: Config, todayIso: string, yieldOf: YieldLookup, paused: (origin: string, region: RegionId) => boolean): PlannedQuery[] {
   const plan: PlannedQuery[] = [];
   const trip = cfg.discoveryTripType;
   const groups = departureGroups(cfg);
-  const windows = new Set(cfg.windows);
   const near = cfg.windows.filter((w) => w <= 6);
-  const far = farMonths(todayIso).filter((f) => windows.has(f.window));
 
   for (const region of cfg.regions) {
     for (const g of groups) {
@@ -78,12 +68,6 @@ export function planStage1(cfg: Config, todayIso: string, yieldOf: YieldLookup, 
         plan.push({
           engine: 'explore', bucket: region.bucket, region: region.id, origins: active, windows: near, score: base * 1.5,
           query: { origins: active, arrivalArea: region.kgmid, month: 0, tripType: trip, travelDuration: cfg.exploreTravelDuration, currency: cfg.currency },
-        });
-      }
-      for (const f of far) {
-        plan.push({
-          engine: 'explore', bucket: region.bucket, region: region.id, origins: active, windows: [f.window], score: base * (f.window === 9 ? 0.6 : 0.4),
-          query: { origins: active, arrivalArea: region.kgmid, month: f.month, tripType: trip, travelDuration: cfg.exploreTravelDuration, currency: cfg.currency },
         });
       }
     }
@@ -111,7 +95,7 @@ export interface Stage1Result {
   stoppedAfterErrors?: boolean;
 }
 
-/** A provider that fails this many times in a row is down or misconfigured: stop until the next run. */
+/** An engine that fails this many times in a row is down or misconfigured: skip it until the next run. */
 const MAX_CONSECUTIVE_ERRORS = 5;
 
 /** Run planned Stage 1 queries within each bucket's cycle allowance. */
@@ -130,10 +114,11 @@ export async function runStage1(
   };
   const shares = budget.shares(now);
   const out: Stage1Result = { observations: [], queries: 0, credits: 0, statuses: {}, skipped: { recent: 0, budget: 0 } };
-  let errorsInARow = 0;
+  const errorsInARow = { explore: 0, deals: 0 };
   const tripType: TripType = cfg.discoveryTripType;
 
   for (const p of plan) {
+    if (errorsInARow[p.engine] >= MAX_CONSECUTIVE_ERRORS) continue;
     const cost = cfg.budget.creditsPerSearch[p.engine];
     // Skip anything still fresh in cache: same question, same answer, no new information.
     const provider = hub.providers(p.engine)[0];
@@ -165,8 +150,8 @@ export async function runStage1(
 
     if (res.status === 'error') {
       out.lastError = res.message?.replace(/(api_key=)[^&\s]+/gi, '$1***');
-      if (++errorsInARow >= MAX_CONSECUTIVE_ERRORS) { out.stoppedAfterErrors = true; break; }
-    } else errorsInARow = 0;
+      if (++errorsInARow[p.engine] >= MAX_CONSECUTIVE_ERRORS) out.stoppedAfterErrors = true;
+    } else errorsInARow[p.engine] = 0;
 
     for (const item of res.items) {
       const row = toObservation(cfg, item, p, res.provider ?? 'unknown', tripType, now);

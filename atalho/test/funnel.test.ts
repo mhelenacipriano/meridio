@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { detectGaps, trailingStreak, type ComboHistory } from '../src/server/coverage/gaps';
 import { metrics } from '../src/server/coverage/metrics';
 import { windowFor } from '../src/server/funnel/baseline';
-import { departureGroups, farMonths } from '../src/server/funnel/stage1';
+import { departureGroups } from '../src/server/funnel/stage1';
 import { FunnelGateError, runStage3 } from '../src/server/funnel/stage3';
 import { MockProvider } from '../src/server/providers/mock';
 import { feed } from '../src/server/views';
@@ -231,7 +231,7 @@ describe('coverage', () => {
     const other = new MockProvider({ id: 'other', today });
     const cfg = testConfig({ coverage: { gapMinStreak: 3 }, funnel: { exploreDepartureGroupSize: 1 }, cache: { freshnessHours: { explore: 1, deals: 1, flights: 1 } } });
     const { d, store } = makeDiscovery({ cfg, clock, providers: [gappy, other] });
-    for (let i = 0; i < 4; i++) { await d.runCycle(); clock.advanceHours(6); }
+    for (let i = 0; i < 4; i++) { await d.runCycle(); clock.advanceHours(24); }
     const gaps = store.gaps().filter((g) => g.airport === 'BSB' && g.region === 'africa');
     expect(gaps.length).toBeGreaterThan(0);
     expect(gaps[0].action).toMatch(/Try other/);
@@ -269,11 +269,5 @@ describe('windows', () => {
     expect(windowFor('2027-01-20', t, [1, 3, 6, 9, 12])).toBe(3);
     expect(windowFor('2027-08-01', t, [1, 3, 6, 9, 12])).toBe(9);
     expect(windowFor('2028-01-01', t, [1, 3, 6, 9, 12])).toBe(null);
-  });
-
-  it('plans months 7–12 ahead for the 9 and 12 month windows', () => {
-    const f = farMonths('2026-12-11T00:00:00Z');
-    expect(f.map((x) => x.month)).toEqual([7, 8, 9, 10, 11, 12]);
-    expect(f.map((x) => x.window)).toEqual([9, 9, 9, 12, 12, 12]);
   });
 });

@@ -329,6 +329,34 @@ export class Store {
     });
   }
 
+  /** What the database holds, for the startup log: searches by engine and result, fares and live deals. */
+  summary(sinceIso: string) {
+    const searches: Record<string, number> = {};
+    for (const r of this.db.prepare('SELECT engine, status, COUNT(*) n FROM search_log WHERE at >= ? GROUP BY engine, status').all(sinceIso) as Row[]) {
+      searches[`${r.engine} ${r.status}`] = r.n;
+    }
+    const count = (sql: string, ...args: string[]) => (this.db.prepare(sql).get(...args) as Row).n as number;
+    return {
+      searches,
+      dropped: count('SELECT COALESCE(SUM(dropped), 0) n FROM search_log WHERE at >= ?', sinceIso),
+      fares: count('SELECT COUNT(*) n FROM price_observations WHERE observed_at >= ?', sinceIso),
+      liveDeals: count("SELECT COUNT(*) n FROM deals WHERE status = 'live'"),
+      pausedGaps: count("SELECT COUNT(*) n FROM gaps WHERE status = 'paused'"),
+    };
+  }
+
+  /**
+   * Run at startup, which usually follows a fix to the code or the key: drops
+   * failed searches (never billed) and all gap records, so areas paused because
+   * of those failures are searched again. Real gaps are detected again.
+   */
+  forgetFailedSearches() {
+    this.tx(() => {
+      this.db.prepare("DELETE FROM search_log WHERE status = 'error' AND id NOT IN (SELECT search_id FROM credit_ledger)").run();
+      this.db.prepare('DELETE FROM gaps').run();
+    });
+  }
+
   tx<T>(fn: () => T): T {
     this.db.exec('BEGIN');
     try {

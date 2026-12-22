@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { dateRange } from '../../shared/dates';
-import type { DealCard, DealTag, GatewayEntry, RegionId, TripType, WindowMonths } from '../../shared/types';
+import type { DealCard, DealTag, FareRow, GatewayEntry, RegionId, TripType, WindowMonths } from '../../shared/types';
 import { api, type Feed, type FeedQuery, type Meta } from '../client';
 import { AirportPicker } from '../AirportPicker';
+import { FareList } from '../FareList';
+import { isDeal } from '../fares';
 import { ago, brl, clock, dur, flightsLink } from '../format';
 
 const TAG_CLASS: Record<DealTag, string> = {
@@ -69,7 +71,7 @@ function Seg<T extends string | number>({ label, value, options, onChange }: { l
 }
 
 /** Airports to offer a Google Flights search from: the fare's own, or the likely ones when the scan didn't say. */
-const flightOrigins = (g: GatewayEntry, airports: string[] | 'any') => {
+const flightOrigins = (g: Pick<GatewayEntry, 'from' | 'origins'>, airports: string[] | 'any') => {
   if (g.from) return [g.from];
   const mine = airports === 'any' ? g.origins : g.origins.filter((o) => airports.includes(o));
   return mine.length ? mine : g.origins;
@@ -81,8 +83,12 @@ const vsUsual = (pctBelow: number) => {
   return n > 0 ? `${n}% below usual` : n < 0 ? `${-n}% above usual` : 'about the usual price';
 };
 
+type SheetFare = Pick<GatewayEntry, 'code' | 'city' | 'from' | 'origins' | 'departDate' | 'returnDate' | 'tripType' | 'price' | 'baseline' | 'pctBelow' | 'dealId' | 'dealPrice'>
+  /** A line of the fares list: price that exact trip, not the cheapest to the destination. */
+  & { exact?: boolean; regionAverage?: string };
+
 /** A fare seen in broad discovery that hasn't been checked in detail yet. */
-function FareSheet({ g, airports, window: months, onClose }: { g: GatewayEntry | null; airports: string[] | 'any'; window: WindowMonths; onClose: () => void }) {
+function FareSheet({ g, airports, window: months, onClose }: { g: SheetFare | null; airports: string[] | 'any'; window: WindowMonths; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<{ kind: 'idle' } | { kind: 'checking' } | { kind: 'error'; message: string }>({ kind: 'idle' });
   useEffect(() => {
@@ -96,7 +102,7 @@ function FareSheet({ g, airports, window: months, onClose }: { g: GatewayEntry |
     if (!g) return;
     setState({ kind: 'checking' });
     try {
-      const r = await api.checkFare(g.code, airports, months);
+      const r = await api.checkFare(g.code, g.exact && g.from ? [g.from] : airports, months, g.exact ? g : undefined);
       if (r.state === 'deal') { ref.current?.close(); location.hash = `#/deal/${r.dealId}`; }
       else setState({ kind: 'error', message: r.message });
     } catch (e) {
@@ -117,12 +123,12 @@ function FareSheet({ g, airports, window: months, onClose }: { g: GatewayEntry |
           <p className="sheet-sub">From {g.from ?? g.origins.join(' or ')} · {tripLabel(g.tripType)} · {dateRange(g.departDate, g.returnDate)}</p>
           <div className="price-row">
             <span className="price">{brl(g.price)}</span>
-            <span className="typical">usually <s>{brl(g.baseline)}</s></span>
+            <span className="typical">{g.regionAverage ? `${g.regionAverage} average` : 'usually'} <s>{brl(g.baseline)}</s></span>
           </div>
-          <span className="badge" style={{ alignSelf: 'flex-start' }}>{vsUsual(g.pctBelow)}</span>
+          <span className="badge" style={{ alignSelf: 'flex-start' }}>{g.regionAverage ? vsUsual(g.pctBelow).replace(/usual( price)?/, 'average') : vsUsual(g.pctBelow)}</span>
           {!g.from && <p className="sheet-note">Our scan asked about {g.origins.join(', ')} together and wasn't told which one this fare leaves from. Checking the full price finds out.</p>}
           <p className="sheet-note">
-            This is the lowest fare our broad scan saw in the last 7 days. We haven't checked the full trip yet: exact times, baggage,
+            {g.exact ? 'Our broad scan saw this fare in the last 7 days.' : 'This is the lowest fare our broad scan saw in the last 7 days.'} We haven't checked the full trip yet: exact times, baggage,
             connections, or whether a separate-ticket route is cheaper.
           </p>
           {state.kind === 'error' && <div className="notice notice-error" role="alert">{state.message}</div>}
@@ -198,7 +204,7 @@ export function FeedScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [sheet, setSheet] = useState<GatewayEntry | null>(null);
+  const [sheet, setSheet] = useState<SheetFare | null>(null);
   const [retrying, setRetrying] = useState(false);
   const seq = useRef(0);
 
@@ -244,7 +250,10 @@ export function FeedScreen() {
   const tripName = meta.tripType === 'one_way' ? 'One-way' : 'Round-trip';
   const summary = `${fromText} · ${winLabel(q.window)} · ${tripName}`;
   const scope = `${any ? 'Brazil' : mine.join(', ')} → ${regionName} in the next ${winLabel(q.window)}`;
-  const n = feed?.deals.length ?? 0;
+  const n = feed?.fares.length ?? 0;
+  const dealPct = Math.round(meta.minPctBelow * 100);
+  const deals = feed?.fares.filter((f) => isDeal(f, meta.minPctBelow)).length ?? 0;
+  const openRow = (f: FareRow) => setSheet({ ...f, dealPrice: null, exact: true, regionAverage: f.usualSource === 'region' ? regionName : undefined });
 
   const retry = async () => {
     setRetrying(true);
@@ -288,25 +297,18 @@ export function FeedScreen() {
         </div>
       </section>
 
-      {q.region === 'europe' && feed && <Gateways feed={feed} dealPct={Math.round(meta.minPctBelow * 100)} when={q.window === 1 ? 'month' : winLabel(q.window)} onOpen={setSheet} onWiden={q.window < 12 ? () => set({ window: 12 as WindowMonths }) : null} />}
+      {q.region === 'europe' && feed && <Gateways feed={feed} dealPct={dealPct} when={q.window === 1 ? 'month' : winLabel(q.window)} onOpen={setSheet} onWiden={q.window < 12 ? () => set({ window: 12 as WindowMonths }) : null} />}
       <FareSheet g={sheet} airports={q.airports} window={q.window} onClose={() => setSheet(null)} />
 
       <section className="deals" aria-live="polite" aria-busy={loading} aria-labelledby="deals-title">
         {!feed ? <Loading inline /> : (
           <>
             <div className="deals-meta">
-              <h2 id="deals-title" className="deals-title">{n ? `${n} deal${n > 1 ? 's' : ''} to ${regionName}` : `Deals to ${regionName}`}</h2>
-              <span>{n > 1 ? 'Biggest saving first · ' : ''}updated {ago(feed.updatedAt)}</span>
+              <h2 id="deals-title" className="deals-title">{q.region === 'brazil_domestic' ? 'All domestic fares' : `All fares to ${regionName}`}</h2>
+              <span>{n ? `${n} fare${n > 1 ? 's' : ''} · ${deals ? `${deals} deal${deals > 1 ? 's' : ''}` : 'none is a deal right now'} · ` : ''}updated {ago(feed.updatedAt)}</span>
             </div>
             {feed.notice && <div className="notice" role="status">{feed.notice}</div>}
-            {n > 0 && (feed.more.anyAirport > 0 || feed.more.window12 > 0) && (
-              <div className="more" role="note">
-                <span>More deals are out there:</span>
-                {feed.more.anyAirport > 0 && <button className="chip chip-more" onClick={() => set({ airports: 'any' })}>+{feed.more.anyAirport} from other Brazilian airports</button>}
-                {feed.more.window12 > 0 && <button className="chip chip-more" onClick={() => set({ window: 12 as WindowMonths })}>+{feed.more.window12} up to 12 months ahead</button>}
-              </div>
-            )}
-            {n > 0 && <div className="grid">{feed.deals.map((d) => <DealCardView key={d.id} d={d} pct />)}</div>}
+            {n > 0 && <FareList key={q.region} fares={feed.fares} region={regionName} minPctBelow={meta.minPctBelow} onOpen={openRow} />}
             {n === 0 && (feed.coverage.status === 'empty' || feed.coverage.status === 'error' || feed.coverage.status === 'unknown') && (
               <div className="empty">
                 <span className="tag tag-neutral">{scope}</span>
@@ -323,14 +325,11 @@ export function FeedScreen() {
             )}
             {n === 0 && (feed.coverage.status === 'ok' || feed.coverage.status === 'partial') && (
               <div className="empty">
-                <h3>No deals match these filters right now</h3>
-                <p>
-                  We're getting fares for {scope}, but none is {Math.round(meta.minPctBelow * 100)}% or more below its usual price, so none counts as a deal yet.
-                  {feed.more.anyAirport + feed.more.window12 > 0 ? ' Wider filters have some:' : ' Widen the filters, or check back after the next scan.'}
-                </p>
+                <h3>No fares match these filters right now</h3>
+                <p>We haven't seen a fare for {scope} in the last 7 days. Widen the filters, or check back after the next scan.</p>
                 <div className="row">
-                  {!any && <button className="btn btn-secondary" onClick={() => set({ airports: 'any' })}>{feed.more.anyAirport ? `Show ${feed.more.anyAirport} from any Brazilian airport` : 'Search from any Brazilian airport'}</button>}
-                  {q.window < 12 && <button className="btn btn-secondary" onClick={() => set({ window: 12 as WindowMonths })}>{feed.more.window12 ? `Show ${feed.more.window12} up to 12 months ahead` : 'Look 12 months ahead'}</button>}
+                  {!any && <button className="btn btn-secondary" onClick={() => set({ airports: 'any' })}>Search from any Brazilian airport</button>}
+                  {q.window < 12 && <button className="btn btn-secondary" onClick={() => set({ window: 12 as WindowMonths })}>Look 12 months ahead</button>}
                 </div>
               </div>
             )}

@@ -78,12 +78,35 @@ export interface GatewayEntry {
   dealPrice: number | null;
 }
 
+/** One line of the fares list: a fare seen in discovery, or a trip that has been fully checked. */
+export interface FareRow {
+  key: string;
+  code: string;
+  city: string;
+  country: string;
+  /** null when the source didn't say which of `origins` the fare leaves from. */
+  from: string | null;
+  origins: string[];
+  departDate: string;
+  returnDate: string | null;
+  tripType: TripType;
+  price: number;
+  /** What it usually costs, and where that figure comes from. */
+  baseline: number;
+  usualSource: 'history' | 'provider' | 'region';
+  pctBelow: number;
+  stops: number | null;
+  durationMin: number | null;
+  /** Set for a checked trip; `price` is then its total, bags and transfers included. */
+  dealId: string | null;
+  separateTickets: boolean;
+}
+
 export interface FeedResponse {
   region: RegionId;
-  deals: DealCard[];
+  /** Every fare and checked trip matching the filters, cheapest first. */
+  fares: FareRow[];
   gateways: GatewayEntry[];
-  /** Extra destinations the feed would show with wider filters. */
-  more: { anyAirport: number; window12: number };
   updatedAt: string | null;
   /** Coverage of the scope the user is looking at. Never "no flights". */
   coverage: { status: ResultStatus | 'unknown'; lastChecked: string | null; provider: string | null; alternativeProviders: number };

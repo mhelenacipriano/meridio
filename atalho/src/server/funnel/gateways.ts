@@ -1,51 +1,101 @@
 // European gateway intelligence: cheapest entry points into Europe, and
 // automatic promotion of frequently cheap airports into the monitored set.
 
-import type { GatewayEntry, WindowMonths } from '../../shared/types';
+import type { FareRow, GatewayEntry, RegionId, WindowMonths } from '../../shared/types';
 import type { Config } from '../config/load';
 import type { Store } from '../store/db';
 import { departsWithin, median } from './baseline';
 
+type Seen = ReturnType<Store['observationsSince']>[number];
+
+export interface FareFilters { origins?: string[]; window?: WindowMonths }
+
 /**
- * Cheapest current fare per entry airport, compared with that airport's own
- * history and with the regional median for the same origin and window.
- * Considers every European airport seen, not only monitored ones.
+ * Fares to a region seen in the last week that can still be flown and match the
+ * filters, and what each destination usually costs: its own older history, else
+ * the source's typical price, else the middle of the region's current fares.
  */
-export function cheapEntries(cfg: Config, store: Store, now: string, opts: { origins?: string[]; limit?: number; window?: WindowMonths } = {}): GatewayEntry[] {
+function currentFares(cfg: Config, store: Store, now: string, region: RegionId, opts: FareFilters) {
   const week = new Date(Date.parse(now) - 7 * 864e5).toISOString();
-  const twoWeeks = new Date(Date.parse(now) - 14 * 864e5).toISOString();
   const history = new Date(Date.parse(now) - cfg.baselines.lookbackDays * 864e5).toISOString();
-  const trip = cfg.discoveryTripType;
-  const all = store.observationsSince(history, 'europe').filter((o) => o.tripType === trip);
+  const all = store.observationsSince(history, region).filter((o) => o.tripType === cfg.discoveryTripType);
   const fits = (o: { origin: string | null; origins: string[] }) => !opts.origins || opts.origins.some((x) => o.origin === x || (!o.origin && o.origins.includes(x)));
   const today = now.slice(0, 10);
-  // Only fares you can still fly, departing inside the chosen window.
   const current = all.filter((o) => o.observedAt >= week && o.departDate >= today && departsWithin(o.departDate, now, cfg.windows, opts.window) && fits(o));
-  if (!current.length) return [];
-  const monitored = new Map(store.gateways().map((g) => [g.code, g.source]));
   const regional = median(current.map((o) => o.price));
 
-  const byDest = new Map<string, typeof current[number]>();
+  const past = new Map<string, number[]>();
+  const typical = new Map<string, number[]>();
+  const push = (m: Map<string, number[]>, k: string, v: number) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
+  for (const o of all) {
+    if (o.observedAt < week) push(past, o.dest, o.price);
+    if (o.typical && o.typical > 0) push(typical, o.dest, o.typical);
+  }
+  const usual = (dest: string): { baseline: number; usualSource: FareRow['usualSource'] } => {
+    const own = past.get(dest);
+    if (own && own.length >= cfg.baselines.minSamples) return { baseline: Math.round(median(own)), usualSource: 'history' };
+    const t = typical.get(dest);
+    if (t) return { baseline: Math.round(median(t)), usualSource: 'provider' };
+    return { baseline: Math.round(regional), usualSource: 'region' };
+  };
+  return { all, current, fits, week, usual, regional };
+}
+
+const knownFrom = (o: Seen) => o.origin ?? (o.origins.length === 1 ? o.origins[0] : null);
+
+/** Every distinct fare (destination, departure airport, dates), at the lowest price seen. */
+export function listFares(cfg: Config, store: Store, now: string, region: RegionId, opts: FareFilters = {}): Omit<FareRow, 'country' | 'dealId' | 'separateTickets'>[] {
+  const { current, usual } = currentFares(cfg, store, now, region, opts);
+  const best = new Map<string, Seen>();
+  for (const o of current) {
+    const key = `${o.dest}|${o.departDate}|${o.returnDate}|${knownFrom(o) ?? o.origins.join(',')}`;
+    const cur = best.get(key);
+    if (!cur || o.price < cur.price || (o.price === cur.price && o.observedAt > cur.observedAt)) best.set(key, o);
+  }
+  const rows = [...best.entries()];
+  // The same fare can come back with and without its airport: keep the one that names it.
+  const same = (a: Seen, b: Seen) => a.dest === b.dest && a.departDate === b.departDate && a.returnDate === b.returnDate && a.price === b.price;
+  return rows
+    .filter(([, o]) => knownFrom(o) || !rows.some(([, x]) => knownFrom(x) && o.origins.includes(knownFrom(x)!) && same(o, x)))
+    .map(([key, o]) => {
+      const u = usual(o.dest);
+      return {
+        key, code: o.dest, city: o.destName, from: knownFrom(o), origins: o.origins, departDate: o.departDate, returnDate: o.returnDate,
+        tripType: o.tripType, price: o.price, ...u, pctBelow: 1 - o.price / u.baseline, stops: o.stops, durationMin: o.durationMin,
+      };
+    })
+    .sort((a, b) => a.price - b.price);
+}
+
+/**
+ * Cheapest current fare per European entry airport. Considers every airport
+ * seen, not only monitored ones.
+ */
+export function cheapEntries(cfg: Config, store: Store, now: string, opts: FareFilters & { limit?: number } = {}): GatewayEntry[] {
+  const { all, current, fits, week, usual } = currentFares(cfg, store, now, 'europe', opts);
+  if (!current.length) return [];
+  const twoWeeks = new Date(Date.parse(now) - 14 * 864e5).toISOString();
+  const monitored = new Map(store.gateways().map((g) => [g.code, g.source]));
+
+  const byDest = new Map<string, Seen>();
   for (const o of current) {
     const cur = byDest.get(o.dest);
     if (!cur || o.price < cur.price) byDest.set(o.dest, o);
   }
   const out: GatewayEntry[] = [];
   for (const [code, o] of byDest) {
-    const past = all.filter((x) => x.dest === code && x.observedAt < week).map((x) => x.price);
-    const own = past.length >= cfg.baselines.minSamples ? median(past) : regional;
+    const { baseline } = usual(code);
     const lastWeek = all.filter((x) => x.dest === code && x.observedAt >= twoWeeks && x.observedAt < week && fits(x)).map((x) => x.price);
-    const source = monitored.get(code);
     out.push({
       code,
       city: o.destName,
-      from: o.origin ?? (o.origins.length === 1 ? o.origins[0] : null),
+      from: knownFrom(o),
       origins: o.origins,
       price: o.price,
-      baseline: Math.round(own),
-      pctBelow: 1 - o.price / own,
+      baseline,
+      pctBelow: 1 - o.price / baseline,
       deltaVsLastWeek: lastWeek.length ? o.price - Math.min(...lastWeek) : null,
-      monitored: source ?? 'unmonitored',
+      monitored: monitored.get(code) ?? 'unmonitored',
       departDate: o.departDate,
       returnDate: o.returnDate,
       tripType: o.tripType,

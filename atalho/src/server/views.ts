@@ -1,14 +1,14 @@
 // Read models for the API: feed, deal detail, recheck, health.
 
 import type {
-  DealCard, DealTag, FeedResponse, GapOut, HealthResponse, RegionId, StrategyResult, TripType, UserPrefs, WindowMonths,
+  DealCard, DealTag, FareRow, FeedResponse, GapOut, HealthResponse, RegionId, StrategyResult, TripType, UserPrefs, WindowMonths,
 } from '../shared/types';
 import { countryName } from '../shared/countries';
 import { dateRange } from '../shared/dates';
 import { periodBounds } from './budget/allocator';
 import { metrics } from './coverage/metrics';
 import type { Discovery } from './discovery';
-import { cheapEntries } from './funnel/gateways';
+import { cheapEntries, listFares } from './funnel/gateways';
 import type { CandidateRow, DealRow } from './store/db';
 
 export interface FeedFilters {
@@ -53,14 +53,14 @@ export function toCard(d: Discovery, deal: DealRow, c: CandidateRow, s: Strategy
   };
 }
 
-/** Feed cards for a set of filters: one per destination, cheapest first-checked. */
-function feedCards(d: Discovery, f: FeedFilters, notice: string | null): DealCard[] {
+/** Trips already fully checked that are still live and match the filters. */
+function checkedTrips(d: Discovery, f: FeedFilters, notice: string | null): FareRow[] {
   const now = d.clock();
   const today = now.slice(0, 10);
   const prefs = d.prefs();
   const sel = f.airports === 'any' ? null : new Set(f.airports);
   const minChecked = new Date(Date.parse(now) - d.cfg.feed.maxAgeHours * 3600e3).toISOString();
-  const byDest = new Map<string, DealCard>();
+  const byTrip = new Map<string, { row: FareRow; checkedAt: string }>();
   for (const deal of d.store.deals('live')) {
     if (deal.checkedAt < minChecked) continue;
     const c = d.store.candidate(deal.candidateId);
@@ -71,12 +71,31 @@ function feedCards(d: Discovery, f: FeedFilters, notice: string | null): DealCar
     const from = s.legs[0].from;
     if (sel && !sel.has(from)) continue;
     const card = toCard(d, deal, c, s, prefs);
-    if (1 - card.price / card.typical < d.cfg.feed.minPctBelow) continue;
-    // One card per destination: the cheapest, then the most recently checked.
-    const cur = byDest.get(c.dest);
-    if (!cur || card.price < cur.price || (card.price === cur.price && card.checkedAt > cur.checkedAt)) byDest.set(c.dest, card);
+    const key = `${c.dest}|${c.departDate}|${c.returnDate}|${from}`;
+    const row: FareRow = {
+      key: `checked|${key}`, code: c.dest, city: c.destName, country: card.country, from, origins: [from],
+      departDate: c.departDate, returnDate: c.returnDate, tripType: c.tripType, price: card.price, baseline: card.typical,
+      usualSource: card.baselineSource === 'route_history' ? 'history' : card.baselineSource === 'provider_typical' ? 'provider' : 'region',
+      pctBelow: 1 - card.price / card.typical, stops: s.separateTickets ? null : s.legs.length - 1, durationMin: s.doorToDoorMin,
+      dealId: deal.id, separateTickets: s.separateTickets,
+    };
+    // One line per trip: the cheapest, then the most recently checked.
+    const cur = byTrip.get(key);
+    if (!cur || row.price < cur.row.price || (row.price === cur.row.price && deal.checkedAt > cur.checkedAt)) byTrip.set(key, { row, checkedAt: deal.checkedAt });
   }
-  return [...byDest.values()];
+  return [...byTrip.values()].map((x) => x.row);
+}
+
+/** Checked trips, plus every scanned fare that hasn't been checked, cheapest first. */
+function fareList(d: Discovery, f: FeedFilters, notice: string | null): FareRow[] {
+  const checked = checkedTrips(d, f, notice);
+  const done = (x: { code: string; departDate: string; returnDate: string | null; from: string | null; origins: string[] }) => checked.some((c) =>
+    c.code === x.code && c.departDate === x.departDate && c.returnDate === x.returnDate && (x.from ? c.from === x.from : x.origins.includes(c.from!)));
+  const seen = listFares(d.cfg, d.store, d.clock(), f.region, { origins: f.airports === 'any' ? undefined : f.airports, window: f.window })
+    .filter((x) => !done(x));
+  const countries = new Map(d.store.observationsSince(new Date(Date.parse(d.clock()) - 7 * 864e5).toISOString(), f.region).map((o) => [o.dest, o.country]));
+  return [...checked, ...seen.map((x) => ({ ...x, country: countryName(countries.get(x.code) ?? null) || '', dealId: null, separateTickets: false }))]
+    .sort((a, b) => a.price - b.price);
 }
 
 export function feed(d: Discovery, f: FeedFilters): FeedResponse & { notice: string | null } {
@@ -88,30 +107,23 @@ export function feed(d: Discovery, f: FeedFilters): FeedResponse & { notice: str
       ? `${f.trip === 'one_way' ? 'One-way' : 'Round-trip'} discovery is off; showing ${d.cfg.discoveryTripType.replace('_', '-')} deals.`
       : `${f.trip === 'open_jaw' ? 'Open-jaw' : 'Multi-city'} trips are quoted per deal (open a deal to price one). Showing round-trip deals.`;
 
-  const cards = feedCards(d, f, notice);
-  cards.sort((a, b) => (b.typical - b.price) / b.typical - (a.typical - a.price) / a.typical);
-
   // Coverage of what the user is looking at: latest Stage 1 result for that scope.
   const since = new Date(Date.parse(now) - 7 * 864e5).toISOString();
   const scoped = d.store.searches(since).filter((s) => s.stage === 'stage1' && s.region === f.region && !s.cached &&
     (!sel || String(s.origins).split(',').some((o) => sel.has(o))));
   const last = scoped[scoped.length - 1];
   const providers = d.hub.providers('explore').map((p) => p.id);
-  const updated = d.store.deals('live').map((x) => x.checkedAt).sort().pop() ?? null;
+  const seenAt = d.store.observationsSince(since, f.region).map((o) => o.observedAt);
+  const updated = [...seenAt, ...d.store.deals('live').map((x) => x.checkedAt)].reduce<string | null>((a, b) => (!a || b > a ? b : a), null);
   return {
     region: f.region,
-    deals: cards,
+    fares: fareList(d, f, notice),
     gateways: f.region === 'europe'
       ? cheapEntries(d.cfg, d.store, now, { origins: sel ? [...sel] : undefined, window: f.window }).map((g) => {
         const deal = d.liveDealFor(g.code, f.window);
         return { ...g, dealId: deal?.id ?? null, dealPrice: deal?.bestTotal ?? null };
       })
       : [],
-    // How many more destinations wider filters would show (for "show more" hints).
-    more: {
-      anyAirport: sel ? Math.max(0, feedCards(d, { ...f, airports: 'any' }, notice).length - cards.length) : 0,
-      window12: f.window < 12 ? Math.max(0, feedCards(d, { ...f, window: 12 }, notice).length - cards.length) : 0,
-    },
     updatedAt: updated,
     coverage: {
       status: last ? (last.status as FeedResponse['coverage']['status']) : 'unknown',

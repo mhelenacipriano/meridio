@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { Meta } from './client';
 
 /** Lower case without accents, so "sao" finds São Paulo and "florianopolis" finds Florianópolis. */
-const plain = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+export const plain = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
 export function matchAirports(airports: Meta['airports'], query: string) {
   const q = plain(query.trim());

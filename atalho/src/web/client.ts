@@ -6,6 +6,8 @@ export interface Meta {
   regions: { id: RegionId; name: string }[];
   airports: { code: string; city: string; tier: 'hub' | 'regional' }[];
   windows: WindowMonths[];
+  /** A deal is at least this share below its usual price. */
+  minPctBelow: number;
   /** The only trip type discovery searches. */
   tripType: 'round_trip' | 'one_way';
   providers: string[];

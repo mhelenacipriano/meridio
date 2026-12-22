@@ -98,3 +98,19 @@ describe('the entry row and the When filter', () => {
     if (r.state === 'deal') expect(inWindow(store.candidate(r.dealId)!.departDate, today, 3)).toBe(true);
   });
 });
+
+describe('entry cards from a search of several airports', () => {
+  it('do not claim a departure airport the source never named', async () => {
+    const { d, store } = makeDiscovery();
+    const now = d.clock();
+    const row = { observedAt: now, dest: 'LIS', destName: 'Lisbon', country: 'PT', region: 'europe' as const, windowMonths: 3 as const, tripType: 'round_trip' as const,
+      departDate: '2027-01-20', returnDate: '2027-01-27', typical: null, stops: 0, durationMin: 600, provider: 'serpapi', engine: 'explore' as const };
+    store.addObservations([
+      { ...row, origin: null, origins: ['GIG', 'REC'], price: 3000 },
+      { ...row, dest: 'OPO', destName: 'Porto', origin: 'REC', origins: ['REC'], price: 3100 },
+    ]);
+    const g = feed(d, { region: 'europe', airports: 'any', window: 12, trip: 'round_trip', separateTickets: true }).gateways;
+    expect(g.find((x) => x.code === 'LIS')).toMatchObject({ from: null, origins: ['GIG', 'REC'] });
+    expect(g.find((x) => x.code === 'OPO')).toMatchObject({ from: 'REC' });
+  });
+});

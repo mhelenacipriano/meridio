@@ -111,6 +111,7 @@ export function handler(d: Discovery, opts: ApiOptions) {
           airports: d.cfg.brAirports.filter((a) => a.enabled).map((a) => ({ code: a.code, city: a.city, tier: a.tier })),
           windows: d.cfg.windows,
           tripType: d.cfg.discoveryTripType,
+          minPctBelow: d.cfg.feed.minPctBelow,
           providers: d.hub.providerIds(),
         });
       }

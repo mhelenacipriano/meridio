@@ -62,6 +62,7 @@ export function listFares(cfg: Config, store: Store, now: string, region: Region
       return {
         key, code: o.dest, city: o.destName, from: knownFrom(o), origins: o.origins, departDate: o.departDate, returnDate: o.returnDate,
         tripType: o.tripType, price: o.price, ...u, pctBelow: 1 - o.price / u.baseline, stops: o.stops, durationMin: o.durationMin,
+        seenAt: o.observedAt,
       };
     })
     .sort((a, b) => a.price - b.price);

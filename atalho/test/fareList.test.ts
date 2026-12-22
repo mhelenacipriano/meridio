@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { FareRow } from '../src/shared/types';
-import { filterFares, NO_FILTER } from '../src/web/fares';
+import { byDestination, filterFares, flightOrigins, NO_FILTER } from '../src/web/fares';
 
 const fare = (code: string, city: string, country: string, price: number, pctBelow: number, stops = 1): FareRow => ({
   key: code, code, city, country, from: 'GRU', origins: ['GRU'], departDate: '2027-01-20', returnDate: '2027-01-27', tripType: 'round_trip',
-  price, baseline: Math.round(price / (1 - pctBelow)), usualSource: 'provider', pctBelow, stops, durationMin: 600, dealId: null, separateTickets: false,
+  price, baseline: Math.round(price / (1 - pctBelow)), usualSource: 'provider', pctBelow, stops, durationMin: 600, dealId: null, separateTickets: false, seenAt: '2026-12-11T12:00:00.000Z',
 });
 const fares = [fare('CDG', 'Paris', 'France', 5200, 0.3), fare('LIS', 'Lisbon', 'Portugal', 3000, 0.1, 0), fare('ZRH', 'Zürich', 'Switzerland', 4100, -0.05)];
 const codes = (x: Partial<typeof NO_FILTER>) => filterFares(fares, { ...NO_FILTER, ...x }, 0.2).map((f) => f.code);
@@ -23,5 +23,19 @@ describe('fares list filters', () => {
     expect(codes({ maxPrice: 4100 })).toEqual(['LIS', 'ZRH']);
     expect(codes({ dealsOnly: true })).toEqual(['CDG']);
     expect(codes({ directOnly: true })).toEqual(['LIS']);
+  });
+});
+
+describe('one row per destination', () => {
+  it('groups fares, keeping the chosen order between and inside groups', () => {
+    const list = [fare('LIS', 'Lisbon', 'Portugal', 3000, 0.1), fare('CDG', 'Paris', 'France', 3100, 0.3), { ...fare('LIS', 'Lisbon', 'Portugal', 3200, 0.05), key: 'LIS2' }];
+    expect(byDestination(filterFares(list, NO_FILTER, 0.2)).map((g) => [g.code, g.fares.map((f) => f.price)])).toEqual([['LIS', [3000, 3200]], ['CDG', [3100]]]);
+    expect(byDestination(filterFares(list, { ...NO_FILTER, sort: 'discount' }, 0.2)).map((g) => g.code)).toEqual(['CDG', 'LIS']);
+  });
+
+  it('offers a Google Flights search only from airports that can apply', () => {
+    expect(flightOrigins({ from: 'GRU', origins: ['GRU', 'REC'] }, ['REC'])).toEqual(['GRU']);
+    expect(flightOrigins({ from: null, origins: ['GIG', 'REC', 'BEL'] }, ['REC', 'GIG'])).toEqual(['GIG', 'REC']);
+    expect(flightOrigins({ from: null, origins: ['GIG', 'REC'] }, 'any')).toEqual(['GIG', 'REC']);
   });
 });

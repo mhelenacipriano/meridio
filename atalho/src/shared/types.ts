@@ -100,6 +100,8 @@ export interface FareRow {
   /** Set for a checked trip; `price` is then its total, bags and transfers included. */
   dealId: string | null;
   separateTickets: boolean;
+  /** When the fare was seen, or the trip checked. */
+  seenAt: string;
 }
 
 export interface FeedResponse {

@@ -153,12 +153,15 @@ export async function runStage1(
       if (++errorsInARow[p.engine] >= MAX_CONSECUTIVE_ERRORS) out.stoppedAfterErrors = true;
     } else errorsInARow[p.engine] = 0;
 
+    const rows: ObservationRow[] = [];
     for (const item of res.items) {
       const row = toObservation(cfg, item, p, res.provider ?? 'unknown', tripType, now);
-      if (row) out.observations.push(row);
+      if (row) rows.push(row);
     }
+    // Saved as they arrive: a run takes minutes, and a restart must not lose what was paid for.
+    store.addObservations(rows);
+    out.observations.push(...rows);
   }
-  store.addObservations(out.observations);
   return out;
 }
 

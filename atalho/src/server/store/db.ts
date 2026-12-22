@@ -336,12 +336,16 @@ export class Store {
       searches[`${r.engine} ${r.status}`] = r.n;
     }
     const count = (sql: string, ...args: string[]) => (this.db.prepare(sql).get(...args) as Row).n as number;
+    const group = (sql: string, ...args: string[]) => Object.fromEntries((this.db.prepare(sql).all(...args) as Row[]).map((r) => [r.k, r.n as number]));
     return {
       searches,
       dropped: count('SELECT COALESCE(SUM(dropped), 0) n FROM search_log WHERE at >= ?', sinceIso),
       fares: count('SELECT COUNT(*) n FROM price_observations WHERE observed_at >= ?', sinceIso),
       liveDeals: count("SELECT COUNT(*) n FROM deals WHERE status = 'live'"),
       pausedGaps: count("SELECT COUNT(*) n FROM gaps WHERE status = 'paused'"),
+      faresByRegion: group('SELECT region k, COUNT(*) n FROM price_observations WHERE observed_at >= ? GROUP BY region', sinceIso),
+      candidates: group('SELECT status k, COUNT(*) n FROM candidates WHERE updated_at >= ? GROUP BY status', sinceIso),
+      lastDiscard: (this.db.prepare('SELECT message FROM search_log WHERE at >= ? AND dropped > 0 AND message IS NOT NULL ORDER BY id DESC LIMIT 1').get(sinceIso) as Row | undefined)?.message ?? null,
     };
   }
 
@@ -355,6 +359,20 @@ export class Store {
       this.db.prepare("DELETE FROM search_log WHERE status = 'error' AND id NOT IN (SELECT search_id FROM credit_ledger)").run();
       this.db.prepare('DELETE FROM gaps').run();
     });
+  }
+
+  /** Cached answers of past explore and deals searches, with what each search asked for. */
+  cachedDiscovery(sinceIso: string) {
+    const rows = this.db.prepare(`SELECT s.at, s.provider, s.engine, s.region, q.payload FROM search_log s JOIN query_cache q ON q.key = s.cache_key
+      WHERE s.at >= ? AND s.engine IN ('explore', 'deals') AND s.status IN ('ok', 'partial') ORDER BY s.at`).all(sinceIso) as Row[];
+    return rows.map((r) => ({
+      at: r.at as string, provider: r.provider as string, engine: r.engine as 'explore' | 'deals', region: r.region as RegionId | null,
+      items: (JSON.parse(r.payload) as { items: unknown[] }).items,
+    }));
+  }
+
+  hasCandidate(dest: string, windowMonths: number, tripType: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM candidates WHERE dest = ? AND window_months = ? AND trip_type = ? LIMIT 1').get(dest, windowMonths, tripType);
   }
 
   tx<T>(fn: () => T): T {

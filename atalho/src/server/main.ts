@@ -45,6 +45,8 @@ async function main() {
   console.log('[atalho] stored (last 7 days)', JSON.stringify(store.summary(new Date(Date.now() - 7 * 864e5).toISOString())));
   store.forgetFailedSearches();
   const d = new Discovery(cfg, store, list);
+  const restored = d.restoreFares();
+  if (restored) console.log(`[atalho] restored ${restored} fares from cached answers (no searches used)`);
   const monthly = cfg.budget.monthlyCredits;
   if (monthly === 0) console.warn('[atalho] searches are PAUSED: ATALHO_MONTHLY_CREDITS is 0. Set it to your plan\'s monthly searches (e.g. 250) to start discovery.');
   else console.log(`[atalho] budget: ${monthly} searches a month via ${list.map((p) => p.id).join(', ')}`);

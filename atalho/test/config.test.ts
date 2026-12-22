@@ -18,6 +18,19 @@ describe('config', () => {
     expect(merge({ xs: [1, 2, 3] }, { xs: [9] })).toEqual({ xs: [9] });
   });
 
+  it('rejects a monthly credit budget that is not a number ≥ 0', () => {
+    const prev = process.env.ATALHO_MONTHLY_CREDITS;
+    try {
+      process.env.ATALHO_MONTHLY_CREDITS = 'your-plan-searches';
+      expect(() => testConfig()).toThrow(/must be a number.*your-plan-searches/);
+      process.env.ATALHO_MONTHLY_CREDITS = '250';
+      expect(testConfig().budget.monthlyCredits).toBe(250);
+    } finally {
+      if (prev === undefined) delete process.env.ATALHO_MONTHLY_CREDITS; else process.env.ATALHO_MONTHLY_CREDITS = prev;
+    }
+    expect(() => testConfig({ budget: { monthlyCredits: -1 } })).toThrow(/must be a number/);
+  });
+
   it('rejects bucket shares that do not sum to 1', () => {
     expect(() => testConfig({ budget: { buckets: [{ id: 'br_europe', initialShare: 0.6 }] } })).toThrow(/sum/i);
   });

@@ -3,11 +3,15 @@
 //     next six months (the 1/3/6 windows); SerpApi rejects any month beyond
 //     that, so the 9/12 windows are filled by deals results only.
 //   • google_flights_deals per departure airport (price-anomaly discovery)
+//   • the user's own airports are explored one at a time in the main regions,
+//     because explore doesn't say which airport of a group a fare leaves from
+//   • free sources (Aviasales) are asked about every airport on top
 // Queries are ranked by expected value and run until each bucket's cycle
 // allowance is used. Fresh cached queries are skipped: no repeat spending.
 
 import type { BucketId, LedgerAccount, RegionId, TripType, WindowMonths } from '../../shared/types';
 import { countryIso } from '../../shared/countries';
+import { isCachedSource } from '../../shared/sources';
 import type { Budget } from '../budget/allocator';
 import type { Config } from '../config/load';
 import type { RegionDef } from '../config/defaults';
@@ -25,6 +29,8 @@ export interface PlannedQuery {
   windows: WindowMonths[];
   query: ExploreQuery | DealsQuery;
   score: number;
+  /** A free source, asked by name. */
+  provider?: string;
 }
 
 export interface YieldLookup {
@@ -42,9 +48,10 @@ export function enabledAirports(cfg: Config): string[] {
 }
 
 /** Split airports into explore groups, mixing hubs and regionals so every group has coverage. */
-export function departureGroups(cfg: Config): string[][] {
-  const hubs = cfg.brAirports.filter((a) => a.enabled && a.tier === 'hub').map((a) => a.code);
-  const regional = cfg.brAirports.filter((a) => a.enabled && a.tier === 'regional').map((a) => a.code);
+export function departureGroups(cfg: Config, without: string[] = []): string[][] {
+  const airports = cfg.brAirports.filter((a) => a.enabled && !without.includes(a.code));
+  const hubs = airports.filter((a) => a.tier === 'hub').map((a) => a.code);
+  const regional = airports.filter((a) => a.tier === 'regional').map((a) => a.code);
   const size = Math.max(1, cfg.funnel.exploreDepartureGroupSize);
   const n = Math.ceil((hubs.length + regional.length) / size);
   const groups: string[][] = Array.from({ length: n }, () => []);
@@ -52,18 +59,26 @@ export function departureGroups(cfg: Config): string[][] {
   return groups.filter((g) => g.length);
 }
 
-export function planStage1(cfg: Config, todayIso: string, yieldOf: YieldLookup, paused: (origin: string, region: RegionId) => boolean): PlannedQuery[] {
+export function planStage1(
+  cfg: Config,
+  todayIso: string,
+  yieldOf: YieldLookup,
+  paused: (origin: string, region: RegionId) => boolean,
+  opts: { ownAirports?: string[]; freeProviders?: string[] } = {},
+): PlannedQuery[] {
   const plan: PlannedQuery[] = [];
   const trip = cfg.discoveryTripType;
-  const groups = departureGroups(cfg);
+  const own = enabledAirports(cfg).filter((a) => opts.ownAirports?.includes(a)).slice(0, cfg.funnel.maxOwnAirports);
   const near = cfg.windows.filter((w) => w <= 6);
 
   for (const region of cfg.regions) {
-    for (const g of groups) {
+    const alone = cfg.funnel.ownAirportRegions.includes(region.id) ? own : [];
+    for (const g of [...alone.map((a) => [a]), ...departureGroups(cfg, alone)]) {
       const active = g.filter((o) => !paused(o, region.id));
       if (!active.length) continue;
       const y = active.reduce((s, o) => s + yieldOf(o, region.id), 0) / active.length;
-      const base = region.priority * y;
+      // The user's own airports first: those are the fares they filter on.
+      const base = region.priority * y * (alone.includes(g[0]) ? 1.2 : 1);
       if (near.length) {
         plan.push({
           engine: 'explore', bucket: region.bucket, region: region.id, origins: active, windows: near, score: base * 1.5,
@@ -78,6 +93,11 @@ export function planStage1(cfg: Config, todayIso: string, yieldOf: YieldLookup, 
       engine: 'deals', bucket: 'br_europe', region: null, origins: [a], windows: [...cfg.windows], score: 2.5 * y,
       query: { origin: a, tripType: trip, currency: cfg.currency },
     });
+  }
+  for (const provider of opts.freeProviders ?? []) {
+    for (const a of enabledAirports(cfg)) {
+      plan.push({ engine: 'deals', bucket: 'br_europe', region: null, origins: [a], windows: [...cfg.windows], score: 0, provider, query: { origin: a, tripType: trip, currency: cfg.currency } });
+    }
   }
   return plan.sort((x, y) => y.score - x.score);
 }
@@ -114,16 +134,17 @@ export async function runStage1(
   };
   const shares = budget.shares(now);
   const out: Stage1Result = { observations: [], queries: 0, credits: 0, statuses: {}, skipped: { recent: 0, budget: 0 } };
-  const errorsInARow = { explore: 0, deals: 0 };
+  const errorsInARow: Record<string, number> = {};
   const tripType: TripType = cfg.discoveryTripType;
 
   for (const p of plan) {
-    if (errorsInARow[p.engine] >= MAX_CONSECUTIVE_ERRORS) continue;
-    const cost = cfg.budget.creditsPerSearch[p.engine];
+    const source = `${p.provider ?? ''}|${p.engine}`;
+    if ((errorsInARow[source] ?? 0) >= MAX_CONSECUTIVE_ERRORS) continue;
+    const cost = p.provider ? 0 : cfg.budget.creditsPerSearch[p.engine];
     // Skip anything still fresh in cache: same question, same answer, no new information.
-    const provider = hub.providers(p.engine)[0];
+    const provider = p.provider ?? hub.providers(p.engine)[0]?.id;
     if (!provider) continue;
-    const key = Hub.cacheKey(provider.id, p.engine, p.query);
+    const key = Hub.cacheKey(provider, p.engine, p.query);
     if (store.getCache(key, cfg.cache.freshnessHours[p.engine], now)) { out.skipped.recent++; continue; }
     // Far-out windows and low-priority regions are re-searched less often.
     const prio = p.region ? cfg.regions.find((r) => r.id === p.region)!.priority : 3;
@@ -131,14 +152,14 @@ export async function runStage1(
     const last = store.lastSearch(key);
     // A failed search told us nothing (and isn't billed), so it doesn't count as asked.
     if (last && last.status !== 'error' && Date.parse(now) - Date.parse(last.at) < refresh * 3600e3) { out.skipped.recent++; continue; }
-    if (allowance[p.bucket] < cost) { out.skipped.budget++; continue; }
+    if (cost > 0 && allowance[p.bucket] < cost) { out.skipped.budget++; continue; }
 
     // Deals results span every region, so their credits are split by bucket share.
     const account: LedgerAccount | ((items: unknown[], credits: number) => Partial<Record<LedgerAccount, number>>) =
       p.engine === 'deals'
         ? (_items, credits) => ({ br_europe: credits * shares.br_europe, br_domestic: credits * shares.br_domestic, other_intl: credits * shares.other_intl })
         : p.bucket;
-    const meta = { stage: 'stage1' as const, origins: p.origins, region: p.region, windowMonths: p.windows.length === 1 ? p.windows[0] : Math.max(...p.windows) as WindowMonths, account, gateAccount: p.bucket };
+    const meta = { stage: 'stage1' as const, origins: p.origins, region: p.region, windowMonths: p.windows.length === 1 ? p.windows[0] : Math.max(...p.windows) as WindowMonths, account, gateAccount: p.bucket, provider: p.provider, fallback: p.provider ? false : undefined };
     const res = p.engine === 'explore' ? await hub.explore(p.query as ExploreQuery, meta) : await hub.deals(p.query as DealsQuery, meta);
     if (res.skipped === 'budget') { allowance[p.bucket] = 0; out.skipped.budget++; continue; }
     out.queries++;
@@ -150,8 +171,9 @@ export async function runStage1(
 
     if (res.status === 'error') {
       out.lastError = res.message?.replace(/(api_key=)[^&\s]+/gi, '$1***');
-      if (++errorsInARow[p.engine] >= MAX_CONSECUTIVE_ERRORS) out.stoppedAfterErrors = true;
-    } else errorsInARow[p.engine] = 0;
+      errorsInARow[source] = (errorsInARow[source] ?? 0) + 1;
+      if (errorsInARow[source] >= MAX_CONSECUTIVE_ERRORS) out.stoppedAfterErrors = true;
+    } else errorsInARow[source] = 0;
 
     const rows: ObservationRow[] = [];
     for (const item of res.items) {
@@ -169,11 +191,13 @@ export function toObservation(cfg: Config, f: FareObservation, p: { engine: 'exp
   const iso = f.country ?? countryIso(f.countryName);
   const region = p.region ?? regionOfCountry(cfg, iso)?.id ?? null;
   if (!region) return null;
+  // A cached source can answer with a neighbouring airport we don't offer.
+  if (isCachedSource(provider) && !(f.origin && enabledAirports(cfg).includes(f.origin))) return null;
   const w = windowFor(f.departDate, now, cfg.windows);
   if (!w) return null;
   return {
     observedAt: now, origin: f.origin, origins: f.origins, dest: f.dest, destName: f.destName, country: iso, region,
     windowMonths: w, tripType, departDate: f.departDate, returnDate: f.returnDate, price: f.price, typical: f.typical,
-    stops: f.stops, durationMin: f.durationMin, provider, engine: p.engine,
+    stops: f.stops, durationMin: f.durationMin, provider, engine: p.engine, link: f.link ?? null,
   };
 }

@@ -23,7 +23,7 @@ export type TripType = 'one_way' | 'round_trip' | 'multi_city' | 'open_jaw';
 export type ResultStatus = 'ok' | 'partial' | 'empty' | 'error';
 
 export type Engine = 'explore' | 'deals' | 'flights';
-export type Stage = 'stage1' | 'stage3' | 'recovery';
+export type Stage = 'stage1' | 'stage3' | 'recovery' | 'compare';
 
 export type StrategyKind = 'conventional' | 'gateway_onward' | 'positioning' | 'positioning_gateway';
 export type RiskLevel = 'Low' | 'Medium' | 'High';
@@ -73,6 +73,9 @@ export interface GatewayEntry {
   departDate: string;
   returnDate: string | null;
   tripType: TripType;
+  /** From a cache of other people's searches (Aviasales): to be confirmed. */
+  cached: boolean;
+  link: string | null;
   /** A live, fully checked deal to this airport, if there is one, and its total price. */
   dealId: string | null;
   dealPrice: number | null;
@@ -102,7 +105,23 @@ export interface FareRow {
   separateTickets: boolean;
   /** When the fare was seen, or the trip checked. */
   seenAt: string;
+  /** From a cache of other people's searches (Aviasales): a lead to confirm, not a current price. */
+  cached: boolean;
+  /** The source's own page for the fare. */
+  link: string | null;
 }
+
+export interface CompareSeller {
+  name: string;
+  price: number;
+  link: string;
+  airline: boolean;
+}
+
+/** Skyscanner's answer for one exact round trip. */
+export type CompareResponse =
+  | { state: 'ok'; price: number; airlines: string[]; stops: number | null; sellers: CompareSeller[]; fetchedAt: string }
+  | { state: 'unavailable'; message: string };
 
 export interface FeedResponse {
   region: RegionId;

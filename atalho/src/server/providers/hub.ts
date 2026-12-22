@@ -48,7 +48,12 @@ export class ProviderHub {
     const order = this.cfg.providers.order[engine];
     const listed = order.map((id) => this.byId.get(id)).filter((p): p is FlightProvider => !!p && p.engines.has(engine));
     const rest = [...this.byId.values()].filter((p) => p.engines.has(engine) && !order.includes(p.id));
-    return [...listed, ...rest];
+    return [...listed, ...rest].filter((p) => !p.free);
+  }
+
+  /** Sources that cost nothing, asked in addition to the paid ones. */
+  freeProviders(engine: Engine): string[] {
+    return [...this.byId.values()].filter((p) => p.free && p.engines.has(engine)).map((p) => p.id);
   }
 
   providerIds(): string[] {
@@ -86,7 +91,7 @@ export class ProviderHub {
         const res = hit.payload as ProviderResponse<T>;
         return { ...res, credits: 0, cached: true, provider: p.id };
       }
-      if (gate && !this.budget.canSpend(gate, cost, now)) {
+      if (!p.free && gate && !this.budget.canSpend(gate, cost, now)) {
         return { status: 'error', items: [], credits: 0, dropped: 0, cached: false, message: `budget exhausted for ${gate}`, provider: p.id, skipped: 'budget' };
       }
       const res = await call(p);

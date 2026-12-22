@@ -2,7 +2,8 @@
 //   tsx src/server/main.ts discover   run one discovery cycle and print a summary
 //   tsx src/server/main.ts serve      API on :8787 plus the scheduler
 //
-// Env: SERPAPI_KEY, SEARCHAPI_KEY (optional fallback), ATALHO_DB (default atalho.db),
+// Env: SERPAPI_KEY, SEARCHAPI_KEY (optional fallback), TRAVELPAYOUTS_TOKEN and
+// OMKAR_API_KEY (optional extra sources), ATALHO_DB (default atalho.db),
 //      ATALHO_PROVIDER=mock (offline data), ATALHO_CONFIG, ATALHO_MONTHLY_CREDITS,
 //      HOST (default 127.0.0.1), ATALHO_API_TOKEN (required when HOST is not loopback),
 //      PORT, ATALHO_ADMIN=1 (enables POST /api/discover), ATALHO_SCHEDULER=0 (disables the timer)
@@ -13,6 +14,8 @@ import { Discovery } from './discovery';
 import { MockProvider } from './providers/mock';
 import { SearchApiProvider } from './providers/searchapi';
 import { SerpApiProvider } from './providers/serpapi';
+import { TravelpayoutsProvider } from './providers/travelpayouts';
+import { SkyscannerCompare } from './compare/skyscanner';
 import type { FlightProvider } from './providers/types';
 import { Store } from './store/db';
 
@@ -28,6 +31,7 @@ function providers(cfg: ReturnType<typeof loadConfig>): FlightProvider[] {
   const list: FlightProvider[] = [];
   if (s.serpapiKey) list.push(new SerpApiProvider({ apiKey: s.serpapiKey, ...common }));
   if (s.searchapiKey) list.push(new SearchApiProvider({ apiKey: s.searchapiKey, ...common }));
+  if (s.travelpayoutsToken) list.push(new TravelpayoutsProvider({ token: s.travelpayoutsToken, market: cfg.locale.gl, timeoutMs: cfg.providers.timeoutMs }));
   return list;
 }
 
@@ -45,6 +49,11 @@ async function main() {
   console.log('[atalho] stored (last 7 days)', JSON.stringify(store.summary(new Date(Date.now() - 7 * 864e5).toISOString())));
   store.forgetFailedSearches();
   const d = new Discovery(cfg, store, list);
+  const omkar = loadSecrets().omkarKey;
+  if (omkar) {
+    d.skyscanner = new SkyscannerCompare({ apiKey: omkar, ...cfg.skyscanner, currency: cfg.currency, market: cfg.locale.gl.toUpperCase(), locale: 'pt-BR' }, store, () => new Date().toISOString());
+    console.log(`[atalho] Skyscanner comparison on: ${d.skyscanner.used()}/${cfg.skyscanner.monthlyCalls} lookups used this month`);
+  }
   const restored = d.restoreFares();
   if (restored) console.log(`[atalho] restored ${restored} fares from cached answers (no searches used)`);
   const monthly = cfg.budget.monthlyCredits;

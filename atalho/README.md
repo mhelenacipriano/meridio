@@ -52,6 +52,8 @@ SERPAPI_KEY=... npm run serve
 | --- | --- |
 | `SERPAPI_KEY` | Primary provider (explore, deals, flights). |
 | `SEARCHAPI_KEY` | Fallback provider for explore and deals, used only when SerpApi **errors**. |
+| `TRAVELPAYOUTS_TOKEN` | Optional. Aviasales cached fares for every Brazilian airport; uses no search credits. Token from a free [Travelpayouts](https://www.travelpayouts.com) account. Shown as leads to confirm, never as deals. |
+| `OMKAR_API_KEY` | Optional. Adds "Compare on Skyscanner" to each fare, through [Omkar Cloud's scraper](https://github.com/omkarcloud/skyscanner-scraper) (free plan: 1,000 lookups a month). It scrapes Skyscanner, so it may stop working and is used at your own risk. |
 | `ATALHO_PROVIDER=mock` | Force the offline mock. It is also used when no key is set. |
 | `ATALHO_CONFIG` | Config file to merge over the defaults (default `atalho.config.json`). |
 | `ATALHO_MONTHLY_CREDITS` | Overrides `budget.monthlyCredits`. |

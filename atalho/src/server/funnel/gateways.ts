@@ -4,9 +4,14 @@
 import type { FareRow, GatewayEntry, RegionId, WindowMonths } from '../../shared/types';
 import type { Config } from '../config/load';
 import type { Store } from '../store/db';
+import { CACHED_FARE_HOURS, isCachedSource } from '../../shared/sources';
 import { departsWithin, median } from './baseline';
 
 type Seen = ReturnType<Store['observationsSince']>[number];
+
+/** A cached source's fare goes stale much sooner than one we searched for. */
+export const isFresh = (o: { provider: string; observedAt: string }, now: string) =>
+  !isCachedSource(o.provider) || Date.parse(now) - Date.parse(o.observedAt) <= CACHED_FARE_HOURS * 3600e3;
 
 export interface FareFilters { origins?: string[]; window?: WindowMonths }
 
@@ -21,14 +26,16 @@ function currentFares(cfg: Config, store: Store, now: string, region: RegionId, 
   const all = store.observationsSince(history, region).filter((o) => o.tripType === cfg.discoveryTripType);
   const fits = (o: { origin: string | null; origins: string[] }) => !opts.origins || opts.origins.some((x) => o.origin === x || (!o.origin && o.origins.includes(x)));
   const today = now.slice(0, 10);
-  const current = all.filter((o) => o.observedAt >= week && o.departDate >= today && departsWithin(o.departDate, now, cfg.windows, opts.window) && fits(o));
-  const regional = median(current.map((o) => o.price));
+  const current = all.filter((o) => o.observedAt >= week && o.departDate >= today && departsWithin(o.departDate, now, cfg.windows, opts.window) && fits(o) && isFresh(o, now));
+  // What's usual comes from our own searches; cached leads only stand in when there is nothing else.
+  const searched = current.filter((o) => !isCachedSource(o.provider));
+  const regional = median((searched.length ? searched : current).map((o) => o.price));
 
   const past = new Map<string, number[]>();
   const typical = new Map<string, number[]>();
   const push = (m: Map<string, number[]>, k: string, v: number) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
   for (const o of all) {
-    if (o.observedAt < week) push(past, o.dest, o.price);
+    if (o.observedAt < week && !isCachedSource(o.provider)) push(past, o.dest, o.price);
     if (o.typical && o.typical > 0) push(typical, o.dest, o.typical);
   }
   const usual = (dest: string): { baseline: number; usualSource: FareRow['usualSource'] } => {
@@ -43,18 +50,18 @@ function currentFares(cfg: Config, store: Store, now: string, region: RegionId, 
 
 const knownFrom = (o: Seen) => o.origin ?? (o.origins.length === 1 ? o.origins[0] : null);
 
-/** Every distinct fare (destination, departure airport, dates), at the lowest price seen. */
+/** Every distinct fare (destination, departure airport, dates, searched or cached), at the lowest price seen. */
 export function listFares(cfg: Config, store: Store, now: string, region: RegionId, opts: FareFilters = {}): Omit<FareRow, 'country' | 'dealId' | 'separateTickets'>[] {
   const { current, usual } = currentFares(cfg, store, now, region, opts);
   const best = new Map<string, Seen>();
   for (const o of current) {
-    const key = `${o.dest}|${o.departDate}|${o.returnDate}|${knownFrom(o) ?? o.origins.join(',')}`;
+    const key = `${o.dest}|${o.departDate}|${o.returnDate}|${knownFrom(o) ?? o.origins.join(',')}${isCachedSource(o.provider) ? '|cached' : ''}`;
     const cur = best.get(key);
     if (!cur || o.price < cur.price || (o.price === cur.price && o.observedAt > cur.observedAt)) best.set(key, o);
   }
   const rows = [...best.entries()];
   // The same fare can come back with and without its airport: keep the one that names it.
-  const same = (a: Seen, b: Seen) => a.dest === b.dest && a.departDate === b.departDate && a.returnDate === b.returnDate && a.price === b.price;
+  const same = (a: Seen, b: Seen) => a.dest === b.dest && a.departDate === b.departDate && a.returnDate === b.returnDate && a.price === b.price && isCachedSource(a.provider) === isCachedSource(b.provider);
   return rows
     .filter(([, o]) => knownFrom(o) || !rows.some(([, x]) => knownFrom(x) && o.origins.includes(knownFrom(x)!) && same(o, x)))
     .map(([key, o]) => {
@@ -62,7 +69,7 @@ export function listFares(cfg: Config, store: Store, now: string, region: Region
       return {
         key, code: o.dest, city: o.destName, from: knownFrom(o), origins: o.origins, departDate: o.departDate, returnDate: o.returnDate,
         tripType: o.tripType, price: o.price, ...u, pctBelow: 1 - o.price / u.baseline, stops: o.stops, durationMin: o.durationMin,
-        seenAt: o.observedAt,
+        seenAt: o.observedAt, cached: isCachedSource(o.provider), link: o.link ?? null,
       };
     })
     .sort((a, b) => a.price - b.price);
@@ -100,6 +107,8 @@ export function cheapEntries(cfg: Config, store: Store, now: string, opts: FareF
       departDate: o.departDate,
       returnDate: o.returnDate,
       tripType: o.tripType,
+      cached: isCachedSource(o.provider),
+      link: o.link ?? null,
       dealId: null,
       dealPrice: null,
     });

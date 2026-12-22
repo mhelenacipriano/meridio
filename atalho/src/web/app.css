@@ -125,6 +125,9 @@ button.fare:focus-visible { outline: 2px solid var(--color-accent); outline-offs
 .line-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .line-link { font-size: 13px; font-weight: 600; }
 .line-error { grid-column: 1 / -1; }
+.line-compare { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; padding: 10px 12px; background: var(--color-bg); border: 1px solid var(--color-divider); font-size: 13px; }
+.line-compare a { font-weight: 600; }
+.line-actions .linkbtn { font-size: 13px; }
 .lines-note { margin: 0; padding: 10px 0 12px; font-size: 12px; color: var(--color-neutral-700); }
 .fare-more { align-self: center; margin-top: 16px; }
 .fare-none { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; border-top: 2px solid var(--color-text); padding-top: 16px; font-size: 14px; }

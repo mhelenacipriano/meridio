@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { dateRange } from '../shared/dates';
-import type { FareRow, WindowMonths } from '../shared/types';
+import type { CompareResponse, FareRow, WindowMonths } from '../shared/types';
 import { api } from './client';
 import { byDestination, filterFares, flightOrigins, isDeal, NO_FILTER, type FareListFilter, type FareSort } from './fares';
 import { ago, brl, dur, flightsLink } from './format';
@@ -18,7 +18,23 @@ function compared(f: FareRow, region: string) {
   return n > 0 ? `${n}% below${than}` : n < 0 ? `${-n}% above${than}` : `about${than}`;
 }
 
-interface Context { region: string; minPctBelow: number; airports: string[] | 'any'; window: WindowMonths }
+interface Context { region: string; minPctBelow: number; airports: string[] | 'any'; window: WindowMonths; compare: boolean }
+
+type Lookup = { kind: 'loading' } | { kind: 'done'; answer: CompareResponse };
+
+/** What Skyscanner asks for one trip, and who sells it. */
+function Skyscanner({ from, lookup }: { from: string; lookup: Lookup }) {
+  if (lookup.kind === 'loading') return <div className="line-compare" role="status">Asking Skyscanner about {from}… this can take half a minute.</div>;
+  const a = lookup.answer;
+  if (a.state === 'unavailable') return <div className="line-compare" role="status">{a.message}</div>;
+  return (
+    <div className="line-compare" role="status">
+      <strong>Skyscanner from {from}: {brl(a.price)}</strong>
+      <span>{[a.airlines.join(', '), a.stops === 0 ? 'direct' : a.stops != null ? `${a.stops} stop${a.stops > 1 ? 's' : ''} out` : null, `checked ${ago(a.fetchedAt)}`].filter(Boolean).join(' · ')}</span>
+      {a.sellers.map((s) => <a key={s.link} href={s.link} target="_blank" rel="noreferrer">{s.name} {brl(s.price)} ↗</a>)}
+    </div>
+  );
+}
 
 function Versus({ f, region, minPctBelow }: { f: FareRow } & Pick<Context, 'region' | 'minPctBelow'>) {
   const deal = isDeal(f, minPctBelow);
@@ -26,10 +42,19 @@ function Versus({ f, region, minPctBelow }: { f: FareRow } & Pick<Context, 'regi
 }
 
 /** One fare inside an open destination, with its own ways to check it. */
-function FareLine({ f, city, region, minPctBelow, airports, window: months }: { f: FareRow; city: string } & Context) {
+function FareLine({ f, city, region, minPctBelow, airports, window: months, compare }: { f: FareRow; city: string } & Context) {
   const [state, setState] = useState<{ kind: 'idle' } | { kind: 'checking' } | { kind: 'error'; message: string }>({ kind: 'idle' });
   const origins = flightOrigins(f, airports);
   const dates = dateRange(f.departDate, f.returnDate);
+  const [lookups, setLookups] = useState<Record<string, Lookup>>({});
+
+  const ask = async (from: string) => {
+    if (!f.returnDate) return;
+    setLookups((l) => ({ ...l, [from]: { kind: 'loading' } }));
+    const answer: CompareResponse = await api.compare({ from, to: f.code, departDate: f.departDate, returnDate: f.returnDate })
+      .catch((e) => ({ state: 'unavailable', message: (e as Error).message }));
+    setLookups((l) => ({ ...l, [from]: { kind: 'done', answer } }));
+  };
 
   const check = async () => {
     setState({ kind: 'checking' });
@@ -49,18 +74,23 @@ function FareLine({ f, city, region, minPctBelow, airports, window: months }: { 
         {!f.from && <span>One of these; our scan didn't say which</span>}
       </span>
       <span className="line-when">{dates}<span>{flight(f)}</span></span>
-      <span className="line-vs"><Versus f={f} region={region} minPctBelow={minPctBelow} /><span>{f.dealId ? 'checked' : 'seen'} {ago(f.seenAt)}</span></span>
+      <span className="line-vs"><Versus f={f} region={region} minPctBelow={minPctBelow} /><span>{f.dealId ? `checked ${ago(f.seenAt)}` : f.cached ? 'Aviasales cache, up to 2 days old: confirm it' : `seen ${ago(f.seenAt)}`}</span></span>
       <span className="fare-price">{brl(f.price)}<small>{f.dealId ? 'total with bags' : f.tripType === 'one_way' ? 'one-way' : 'round trip'}</small></span>
       <span className="line-actions">
         {f.dealId
           ? <a className="btn btn-primary" href={`#/deal/${f.dealId}`}>Open checked trip</a>
           : <button className="btn btn-primary" onClick={check} disabled={state.kind === 'checking'} aria-busy={state.kind === 'checking'}>{state.kind === 'checking' ? 'Checking…' : 'Check full price'}</button>}
+        {f.link && <a className="line-link" href={f.link} target="_blank" rel="noreferrer">Open on Aviasales ↗</a>}
         {origins.map((from) => (
           <a key={from} className="line-link" target="_blank" rel="noreferrer" aria-label={`Check ${city} from ${from}, ${dates}, on Google Flights`}
             href={flightsLink({ from, to: f.code, departDate: f.departDate, returnDate: f.returnDate })}>Google Flights from {from} ↗</a>
         ))}
+        {compare && f.returnDate && origins.map((from) => (
+          <button key={from} className="linkbtn" disabled={lookups[from]?.kind === 'loading'} onClick={() => ask(from)}>Compare on Skyscanner from {from}</button>
+        ))}
       </span>
       {state.kind === 'error' && <div className="notice notice-error line-error" role="alert">{state.message}</div>}
+      {Object.entries(lookups).map(([from, lookup]) => <Skyscanner key={from} from={from} lookup={lookup} />)}
     </li>
   );
 }
@@ -129,7 +159,7 @@ export function FareList({ fares, ...ctx }: { fares: FareRow[] } & Context) {
                     <span className="fare-from"><span className="fare-word">from </span>{f.from ?? f.origins.join('/')}</span>
                     <span className="fare-flight">{flight(f)}</span>
                     <Versus f={f} region={region} minPctBelow={minPctBelow} />
-                    <span className="fare-price">{brl(f.price)}{f.dealId && <small>total with bags</small>}</span>
+                    <span className="fare-price">{brl(f.price)}{f.dealId ? <small>total with bags</small> : f.cached && <small>to confirm</small>}</span>
                     <span className="fare-go">{expanded ? 'Hide' : inGroup.length > 1 ? `See ${inGroup.length} fares` : 'See fare'} <span aria-hidden>{expanded ? '▴' : '▾'}</span></span>
                   </button>
                   {expanded && (

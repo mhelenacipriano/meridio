@@ -32,6 +32,8 @@ export function merge<T>(base: T, over: unknown): T {
 export interface Secrets {
   serpapiKey: string | null;
   searchapiKey: string | null;
+  travelpayoutsToken: string | null;
+  omkarKey: string | null;
 }
 
 export function loadConfig(path = process.env.ATALHO_CONFIG ?? 'atalho.config.json', override?: unknown): Config {
@@ -44,7 +46,10 @@ export function loadConfig(path = process.env.ATALHO_CONFIG ?? 'atalho.config.js
 }
 
 export function loadSecrets(): Secrets {
-  return { serpapiKey: process.env.SERPAPI_KEY || null, searchapiKey: process.env.SEARCHAPI_KEY || null };
+  return {
+    serpapiKey: process.env.SERPAPI_KEY || null, searchapiKey: process.env.SEARCHAPI_KEY || null,
+    travelpayoutsToken: process.env.TRAVELPAYOUTS_TOKEN || null, omkarKey: process.env.OMKAR_API_KEY || null,
+  };
 }
 
 export function validate(cfg: Config): void {

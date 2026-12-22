@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import type { BookingResponse, ComparisonOut, DealCard, FeedResponse, HealthResponse, RegionId, TripType, UserPrefs, WindowMonths } from '../shared/types';
+import type { BookingResponse, CompareResponse, ComparisonOut, DealCard, FeedResponse, HealthResponse, RegionId, TripType, UserPrefs, WindowMonths } from '../shared/types';
 
 export type Feed = FeedResponse & { notice: string | null };
 export interface Meta {
@@ -11,6 +11,8 @@ export interface Meta {
   /** The only trip type discovery searches. */
   tripType: 'round_trip' | 'one_way';
   providers: string[];
+  /** A Skyscanner second opinion is available. */
+  compare: boolean;
 }
 export type Recheck =
   | { state: 'unchanged'; price: number }
@@ -46,6 +48,8 @@ export const api = {
   checkFare: (code: string, airports: string[] | 'any', window: WindowMonths, dates?: { departDate: string; returnDate: string | null }) =>
     fetch(apiUrl(`/api/gateways/${code}/check?airports=${airports === 'any' ? 'any' : airports.join(',')}&window=${window}${dates ? `&depart=${dates.departDate}${dates.returnDate ? `&return=${dates.returnDate}` : ''}` : ''}`), { method: 'POST' })
       .then(j<{ state: 'deal'; dealId: string; credits: number } | { state: 'unavailable'; message: string }>),
+  compare: (t: { from: string; to: string; departDate: string; returnDate: string }) =>
+    fetch(apiUrl(`/api/compare?from=${t.from}&to=${t.to}&depart=${t.departDate}&return=${t.returnDate}`), { method: 'POST' }).then(j<CompareResponse>),
   health: () => fetch(apiUrl('/api/health')).then(j<HealthResponse>),
   notifications: () => fetch(apiUrl('/api/notifications')).then(j<{ id: number; at: string; dealId: string; title: string; body: string }[]>),
 };

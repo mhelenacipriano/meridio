@@ -116,6 +116,7 @@ function FareSheet({ g, airports, window: months, onClose }: { g: GatewayEntry |
           </div>
           <span className="badge" style={{ alignSelf: 'flex-start' }}>{vsUsual(g.pctBelow)}</span>
           {!g.from && <p className="sheet-note">Our scan asked about {g.origins.join(', ')} together and wasn't told which one this fare leaves from. Checking the full price finds out.</p>}
+          {g.cached && <p className="sheet-note">This price comes from searches people made on Aviasales in the last couple of days. Confirm it before counting on it. {g.link && <a href={g.link} target="_blank" rel="noreferrer">Open on Aviasales ↗</a>}</p>}
           <p className="sheet-note">
             This is the lowest fare our broad scan saw in the last 7 days. We haven't checked the full trip yet: exact times, baggage,
             connections, or whether a separate-ticket route is cheaper.
@@ -169,7 +170,7 @@ function Gateways({ feed, title, newAirports, when, dealPct, onOpen, onWiden }: 
               <span className="gw-code">{g.code}</span>
               <span className="gw-city">{g.city} · from {g.from ?? g.origins.join('/')}</span>
               <span className="gw-price">{brl(g.price)}</span>
-              <span className="gw-delta">{vsUsual(g.pctBelow)} · {dateRange(g.departDate, g.returnDate).replace(/ \d{4}$/, '')}</span>
+              <span className="gw-delta">{g.cached ? 'To confirm · ' : ''}{vsUsual(g.pctBelow)} · {dateRange(g.departDate, g.returnDate).replace(/ \d{4}$/, '')}</span>
               <span className="gw-cta">See this fare <span aria-hidden>→</span></span>
             </>
           );
@@ -301,7 +302,7 @@ export function FeedScreen() {
               <span>{n ? `${places} destination${places > 1 ? 's' : ''} · ${n} fare${n > 1 ? 's' : ''} · ${deals ? `${deals} deal${deals > 1 ? 's' : ''}` : 'none is a deal right now'} · ` : ''}updated {ago(feed.updatedAt)}</span>
             </div>
             {feed.notice && <div className="notice" role="status">{feed.notice}</div>}
-            {n > 0 && <FareList key={q.region} fares={feed.fares} region={regionName} minPctBelow={meta.minPctBelow} airports={q.airports} window={q.window} />}
+            {n > 0 && <FareList key={q.region} fares={feed.fares} region={regionName} minPctBelow={meta.minPctBelow} airports={q.airports} window={q.window} compare={meta.compare} />}
             {n === 0 && (feed.coverage.status === 'empty' || feed.coverage.status === 'error' || feed.coverage.status === 'unknown') && (
               <div className="empty">
                 <span className="tag tag-neutral">{scope}</span>

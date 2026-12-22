@@ -1,0 +1,221 @@
+// Types shared by the discovery engine (server) and the UI (web).
+
+export type RegionId =
+  | 'europe'
+  | 'north_america'
+  | 'south_america'
+  | 'asia'
+  | 'africa'
+  | 'oceania'
+  | 'brazil_domestic';
+
+export type BucketId = 'br_europe' | 'br_domestic' | 'other_intl';
+/** Ledger accounts: the three discovery buckets plus the capped gap-recovery pool. */
+export type LedgerAccount = BucketId | 'recovery';
+
+export type WindowMonths = 1 | 3 | 6 | 9 | 12;
+export type TripType = 'one_way' | 'round_trip' | 'multi_city' | 'open_jaw';
+
+/**
+ * Outcome of one provider call. `empty` means the provider returned nothing,
+ * NOT that no flights exist. There is deliberately no "no flights" status.
+ */
+export type ResultStatus = 'ok' | 'partial' | 'empty' | 'error';
+
+export type Engine = 'explore' | 'deals' | 'flights';
+export type Stage = 'stage1' | 'stage3' | 'recovery';
+
+export type StrategyKind = 'conventional' | 'gateway_onward' | 'positioning' | 'positioning_gateway';
+export type RiskLevel = 'Low' | 'Medium' | 'High';
+
+export type DealTag = 'Direct' | 'Self-transfer' | "You didn't search this" | 'Unexpected gateway';
+
+export interface DealCard {
+  id: string;
+  city: string;
+  country: string;
+  code: string;
+  region: RegionId;
+  from: string;
+  route: string;
+  stops: string;
+  price: number;
+  typical: number;
+  baselineSource: BaselineSource;
+  dates: string;
+  departDate: string;
+  returnDate?: string;
+  windowMonths: WindowMonths;
+  tripType: TripType;
+  durationMin?: number;
+  tags: DealTag[];
+  selfTransfer: boolean;
+  exceptional: boolean;
+  hasComparison: boolean;
+  provider: string;
+  checkedAt: string;
+}
+
+export type BaselineSource = 'route_history' | 'regional_median' | 'provider_typical' | 'seed';
+
+export interface GatewayEntry {
+  code: string;
+  city: string;
+  from: string;
+  price: number;
+  baseline: number;
+  pctBelow: number;
+  deltaVsLastWeek: number | null;
+  monitored: 'seed' | 'promoted' | 'unmonitored';
+}
+
+export interface FeedResponse {
+  region: RegionId;
+  deals: DealCard[];
+  gateways: GatewayEntry[];
+  updatedAt: string | null;
+  /** Coverage of the scope the user is looking at. Never "no flights". */
+  coverage: { status: ResultStatus | 'unknown'; lastChecked: string | null; provider: string | null; alternativeProviders: number };
+}
+
+export interface CostLine {
+  kind: 'fare' | 'baggage' | 'transfer' | 'overnight' | 'risk';
+  label: string;
+  note: string;
+  amount: number;
+  /** false for allowances that are not paid at booking (risk). */
+  cash: boolean;
+}
+
+export interface LegOut {
+  from: string;
+  to: string;
+  departTime: string;
+  arriveTime: string;
+  carrier: string;
+  flightNumber: string;
+  durationMin: number;
+  ticket: number;
+  provider: string;
+  source: string;
+}
+
+export interface ConnectionOut {
+  at: string;
+  minutes: number;
+  protected: boolean;
+  selfTransfer: boolean;
+  overnight: boolean;
+  airportChange: string | null;
+  terminalChange: string | null;
+  schengenEntry: boolean;
+  minSafeMinutes: number;
+  note: string;
+}
+
+export interface SelfTransferRisk {
+  key: 'no_protection' | 'recheck_bags' | 'airport_change' | 'terminal_change' | 'min_connection' | 'schengen_entry';
+  title: string;
+  detail: string;
+}
+
+export interface StrategyResult {
+  kind: StrategyKind;
+  letter: 'A' | 'B' | 'C' | 'B+C';
+  title: string;
+  path: string;
+  tickets: number;
+  separateTickets: boolean;
+  legs: LegOut[];
+  connections: ConnectionOut[];
+  costs: CostLine[];
+  /** Cash cost: everything you pay. Excludes the risk allowance. */
+  total: number;
+  /** total + risk allowance + value of time. Used for ranking. */
+  effectiveTotal: number;
+  doorToDoorMin: number;
+  risk: RiskLevel;
+  risks: SelfTransferRisk[];
+  savingsVsConventional: number;
+  savingsPct: number;
+  best: boolean;
+}
+
+export interface ComparisonOut {
+  dealId: string;
+  destination: { code: string; city: string; country: string };
+  departDate: string;
+  returnDate?: string;
+  passengers: number;
+  checkedBags: number;
+  checkedAt: string;
+  strategies: StrategyResult[];
+  recommendation: string | null;
+}
+
+export interface PerfRow {
+  name: string;
+  searches: number;
+  credits: number;
+  results: number;
+  empty: number;
+  errors: number;
+  partial: number;
+  promoted: number;
+  deals: number;
+  dealsPer1k: number;
+}
+
+export interface BudgetBucketOut {
+  bucket: LedgerAccount;
+  name: string;
+  share: number;
+  allocated: number;
+  spent: number;
+}
+
+export interface GapOut {
+  key: string;
+  airport: string;
+  region: RegionId;
+  provider: string;
+  /** Travel windows affected, e.g. [6, 9, 12]. */
+  windows: WindowMonths[];
+  streak: number;
+  runs: number;
+  lastOk: string | null;
+  status: 'open' | 'recovering' | 'paused' | 'resolved';
+  evidence: string;
+  action: string;
+}
+
+export interface HealthResponse {
+  period: string;
+  dayOfPeriod: number;
+  daysInPeriod: number;
+  totalCredits: number;
+  spent: number;
+  projectedRunOut: string | null;
+  buckets: BudgetBucketOut[];
+  perf: Record<'airport' | 'region' | 'provider' | 'window', PerfRow[]>;
+  gaps: GapOut[];
+  reallocations: { at: string; bucket: string; from: number; to: number; reason: string }[];
+}
+
+export interface UserPrefs {
+  homeAirports: string[];
+  anyBrazilianAirport: boolean;
+  /** Regions/countries/airports the user cares about. Boosts budget and ranking; never filters discovery. */
+  preferredRegions: RegionId[];
+  preferredCountries: string[];
+  preferredDestinations: string[];
+  windowMonths: WindowMonths;
+  tripType: TripType;
+  includeSeparateTickets: boolean;
+  passengers: number;
+  checkedBags: number;
+  /** BRL per hour of door-to-door time. */
+  valueOfTimePerHour: number;
+  riskTolerance: 'low' | 'medium' | 'high';
+  maxPrice: number | null;
+}

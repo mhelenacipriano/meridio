@@ -1,0 +1,52 @@
+# Tests the Atalho app and deploys its API to Fly.io on every push to main
+# that touches atalho/. The web app deploys through Vercel's GitHub integration.
+#
+# One-time setup: add the repository secret FLY_API_TOKEN
+# (create it with `fly tokens create deploy -a <your-app-name>`).
+name: Atalho API
+
+on:
+  push:
+    branches: [main]
+    paths: ['atalho/**', '.github/workflows/atalho-api.yml']
+  pull_request:
+    paths: ['atalho/**', '.github/workflows/atalho-api.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: atalho-api-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: atalho
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: atalho/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip when Fly isn't set up yet
+        if: env.FLY_API_TOKEN == ''
+        run: echo "::notice::FLY_API_TOKEN secret not set; skipping deploy"
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: env.FLY_API_TOKEN != ''
+      - run: flyctl deploy --remote-only
+        if: env.FLY_API_TOKEN != ''

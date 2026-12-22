@@ -43,6 +43,9 @@ async function main() {
     if (gone.searches || gone.observations) console.warn(`[atalho] live data: removed demo data (${gone.deals} deals, ${gone.observations} fares, ${gone.searches} searches and their credits)`);
   }
   const d = new Discovery(cfg, store, list);
+  const monthly = cfg.budget.monthlyCredits;
+  if (monthly === 0) console.warn('[atalho] searches are PAUSED: ATALHO_MONTHLY_CREDITS is 0. Set it to your plan\'s monthly searches (e.g. 250) to start discovery.');
+  else console.log(`[atalho] budget: ${monthly} searches a month via ${list.map((p) => p.id).join(', ')}`);
 
   if (cmd === 'discover') {
     console.log(JSON.stringify(await d.runCycle(), null, 2));

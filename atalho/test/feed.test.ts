@@ -18,16 +18,65 @@ describe('feed: entry cards and wider-filter hints', () => {
     }
   });
 
-  it('counts the extra destinations wider filters would show', async () => {
+});
+
+describe('the fares list', () => {
+  const now = '2026-12-11T12:00:00.000Z';
+  const row = { observedAt: now, origin: 'GRU', origins: ['GRU'], dest: 'LIS', destName: 'Lisbon', country: 'PT', region: 'europe' as const, windowMonths: 3 as const,
+    tripType: 'round_trip' as const, departDate: '2027-01-20', returnDate: '2027-01-27', price: 3000, typical: null as number | null, stops: 0, durationMin: 600,
+    provider: 'serpapi', engine: 'explore' as const };
+
+  it('lists every fare, each trip once, cheapest first', () => {
+    const { d, store } = makeDiscovery();
+    store.addObservations([
+      row,
+      { ...row, price: 2900 },                                               // same trip, seen cheaper
+      { ...row, departDate: '2027-02-03', returnDate: '2027-02-10', price: 3500 }, // other dates
+      { ...row, origin: null, origins: ['GRU', 'REC'], price: 2900 },          // same fare, airport not named
+      { ...row, dest: 'OPO', destName: 'Porto', price: 2500 },
+    ]);
+    const f = feed(d, { ...base, airports: 'any' });
+    expect(f.fares.map((x) => [x.code, x.price, x.from])).toEqual([['OPO', 2500, 'GRU'], ['LIS', 2900, 'GRU'], ['LIS', 3500, 'GRU']]);
+    expect(f.fares[0]).toMatchObject({ country: 'Portugal', dealId: null });
+    expect(f.updatedAt).toBe(now);
+  });
+
+  it('compares a fare with the usual price of its own destination when the source gives one', () => {
+    const { d, store } = makeDiscovery();
+    store.addObservations([
+      { ...row, price: 3000, typical: 5000 },
+      { ...row, dest: 'OPO', destName: 'Porto', price: 2800 },
+      { ...row, dest: 'MAD', destName: 'Madrid', country: 'ES', price: 3200 },
+    ]);
+    const fares = feed(d, { ...base, airports: 'any' }).fares;
+    expect(fares.find((x) => x.code === 'LIS')).toMatchObject({ baseline: 5000, usualSource: 'provider', pctBelow: 0.4 });
+    expect(fares.find((x) => x.code === 'OPO')).toMatchObject({ baseline: 3000, usualSource: 'region' });
+  });
+
+  it('follows the airport and When filters', async () => {
     const { d } = makeDiscovery();
-    for (let i = 0; i < 2; i++) await d.runCycle();
-    const narrow = feed(d, { ...base, airports: ['GRU'], window: 3 });
-    const anyAirport = feed(d, { ...base, airports: 'any', window: 3 });
-    const longer = feed(d, { ...base, airports: ['GRU'], window: 12 });
-    expect(narrow.more.anyAirport).toBe(anyAirport.deals.length - narrow.deals.length);
-    expect(narrow.more.window12).toBe(longer.deals.length - narrow.deals.length);
-    // Nothing to widen: no hints.
-    expect(feed(d, { ...base, airports: 'any' }).more).toEqual({ anyAirport: 0, window12: 0 });
+    await d.runCycle();
+    const all = feed(d, { ...base, airports: 'any' }).fares;
+    const narrow = feed(d, { ...base, airports: ['GRU'], window: 3 }).fares;
+    expect(narrow.length).toBeGreaterThan(0);
+    expect(narrow.length).toBeLessThan(all.length);
+    for (const x of narrow) {
+      expect(x.from ? [x.from] : x.origins).toContain('GRU');
+      expect(x.departDate < addDays(d.clock().slice(0, 10), 3 * 31 + 1)).toBe(true);
+    }
+  });
+
+  it('checks the exact trip on the row, not just the cheapest to that destination', async () => {
+    const { d, store } = makeDiscovery();
+    store.addObservations([row, { ...row, departDate: '2027-02-03', returnDate: '2027-02-10', price: 3500 }]);
+    const r = await d.checkFare('LIS', ['GRU'], 12, { depart: '2027-02-03', ret: '2027-02-10' });
+    expect(r.state).toBe('deal');
+    if (r.state !== 'deal') return;
+    expect(store.candidate(r.dealId)).toMatchObject({ departDate: '2027-02-03', returnDate: '2027-02-10' });
+    // The checked trip takes the place of the scanned fare on those dates.
+    const lis = feed(d, { ...base, airports: ['GRU'] }).fares.filter((x) => x.code === 'LIS');
+    expect(lis.filter((x) => x.departDate === '2027-02-03')).toEqual([expect.objectContaining({ dealId: r.dealId })]);
+    expect(lis.filter((x) => x.departDate === '2027-01-20')).toEqual([expect.objectContaining({ dealId: null })]);
   });
 });
 

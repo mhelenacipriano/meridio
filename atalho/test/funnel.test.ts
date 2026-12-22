@@ -130,7 +130,8 @@ describe('acceptance', () => {
     const eu = store.candidates({ bucket: 'br_europe' }).filter((c) => c.status === 'detailed');
     expect(eu.length).toBeGreaterThan(0);
     const f = feed(d, { region: 'europe', airports: 'any', window: 12, trip: 'round_trip', separateTickets: true });
-    expect(f.deals.length).toBeGreaterThan(0);
+    expect(f.fares.length).toBeGreaterThan(0);
+    expect(f.fares.some((x) => x.dealId)).toBe(true);
   });
 
   it('discovers from every enabled airport, including regional ones', async () => {
@@ -184,9 +185,9 @@ describe('acceptance', () => {
     }
     const multi = deals.filter((x) => x.comparison.strategies.length > 1);
     expect(multi.length).toBeGreaterThan(0);
-    // Separate-ticket cards are labeled in the feed.
+    // Separate-ticket trips are labeled in the list.
     const f = feed(d, { region: 'europe', airports: 'any', window: 12, trip: 'round_trip', separateTickets: true });
-    for (const c of f.deals) if (c.selfTransfer) expect(c.tags).toContain('Self-transfer');
+    for (const x of f.fares) if (x.separateTickets) expect(x.dealId && store.deal(x.dealId)).toBeTruthy();
   });
 });
 

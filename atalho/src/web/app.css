@@ -90,9 +90,50 @@ button { font: inherit; color: inherit; }
 .deals { padding: 32px 48px 64px; display: flex; flex-direction: column; gap: 20px; }
 .deals-meta { display: flex; align-items: baseline; gap: 12px; font-size: 13px; color: var(--color-neutral-700); flex-wrap: wrap; }
 .deals-title { margin: 0; font-size: 22px; font-weight: 800; color: var(--color-text); }
-.more { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--color-neutral-700); }
-.chip-more { border-color: var(--color-text); color: var(--color-text); }
-.chip-more:hover { background: var(--color-neutral-200); }
+.tools { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.tool { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--color-neutral-700); }
+.tool input, .tool select { font: inherit; font-size: 14px; height: 38px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--color-divider); border-radius: 0; background: transparent; color: var(--color-text); }
+.tool input:focus-visible, .tool select:focus-visible, .toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.tool-search input { width: 280px; }
+.tool-half select { min-width: 180px; }
+.tool-price input { width: 130px; }
+.toggles { display: flex; gap: 8px; }
+.toggle { all: unset; box-sizing: border-box; height: 38px; cursor: pointer; font-size: 13px; padding: 0 12px; border: 1px solid var(--color-divider); }
+.toggle[aria-pressed='true'] { background: var(--color-text); border-color: var(--color-text); color: var(--color-bg); font-weight: 700; }
+.fares { display: flex; flex-direction: column; border-top: 2px solid var(--color-text); }
+.fares ul { list-style: none; margin: 0; padding: 0; }
+.fare { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 1.6fr 1.4fr 1.4fr 1.2fr 2.1fr 1fr 125px; gap: 14px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--color-divider); font-size: 14px; color: var(--color-text); }
+button.fare, a.fare { cursor: pointer; }
+button.fare:hover, a.fare:hover { background: var(--color-neutral-100); color: var(--color-text); }
+button.fare:focus-visible, a.fare:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.fare-head { padding: 10px 0; font-size: 12px; color: var(--color-neutral-700); }
+.fare-dest strong { display: block; font-size: 17px; font-weight: 800; }
+.fare-dest span { display: block; font-size: 12px; color: var(--color-neutral-700); }
+.fare-word { display: none; }
+.fare-vs { font-size: 12px; color: var(--color-neutral-700); }
+.fare-deal { display: inline-block; background: var(--color-accent); color: #fff; font-weight: 700; padding: 3px 8px; }
+.fare-price { text-align: right; font-size: 20px; font-weight: 800; white-space: nowrap; }
+.fare-price small { display: block; font-size: 11px; font-weight: 400; color: var(--color-neutral-700); }
+.fare-head .fare-price { font-size: 12px; font-weight: 400; }
+.fare-go { text-align: right; font-size: 13px; font-weight: 700; color: var(--color-accent-700); white-space: nowrap; }
+.fare-more { align-self: center; margin-top: 16px; }
+.fare-none { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; border-top: 2px solid var(--color-text); padding-top: 16px; font-size: 14px; }
+@media (max-width: 1100px) {
+  .fare-head { display: none; }
+  .fare { grid-template-columns: 1fr auto; grid-template-areas: 'dest price' 'dates vs' 'from from' 'flight go'; gap: 4px 12px; }
+  .fare-dates { white-space: nowrap; }
+  .fare-deal { font-size: 11px; padding: 3px 6px; }
+  .fare-dest { grid-area: dest; } .fare-dates { grid-area: dates; } .fare-price { grid-area: price; }
+  .fare-from { grid-area: from; } .fare-flight { grid-area: flight; }
+  .fare-from, .fare-flight { font-size: 12px; color: var(--color-neutral-700); }
+  .fare-word { display: inline; }
+  .fare-vs { grid-area: vs; text-align: right; } .fare-go { grid-area: go; align-self: end; }
+}
+@media (max-width: 860px) {
+  .tool-search { width: 100%; }
+  .tool-search input, .tool-half select { width: 100%; min-width: 0; }
+  .tool-half { width: calc(50% - 6px); }
+}
 .notice { font-size: 13px; padding: 10px 14px; background: var(--color-neutral-200); }
 .notice-error { background: var(--color-accent-100); color: var(--color-accent-800); }
 .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }

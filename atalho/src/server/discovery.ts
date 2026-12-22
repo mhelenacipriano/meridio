@@ -34,6 +34,8 @@ export type CheckFareResult =
   | { state: 'deal'; dealId: string; credits: number }
   | { state: 'unavailable'; message: string };
 
+export interface TripDates { depart: string; ret: string | null }
+
 export class Discovery {
   readonly budget: Budget;
   readonly hub: ProviderHub;
@@ -182,24 +184,31 @@ export class Discovery {
    * charged to its bucket like any other detail search. One check per
    * destination at a time.
    */
-  checkFare(dest: string, airports: string[] | 'any', window?: WindowMonths): Promise<CheckFareResult> {
-    const key = `${dest}|${window ?? ''}`;
+  checkFare(dest: string, airports: string[] | 'any', window?: WindowMonths, dates?: TripDates): Promise<CheckFareResult> {
+    const key = `${dest}|${window ?? ''}|${dates ? `${dates.depart}|${dates.ret}|${airports}` : ''}`;
     const running = this.checking.get(key);
     if (running) return running;
-    const p = this.runCheckFare(dest, airports, window).finally(() => this.checking.delete(key));
+    const p = this.runCheckFare(dest, airports, window, dates).finally(() => this.checking.delete(key));
     this.checking.set(key, p);
     return p;
   }
 
-  private async runCheckFare(dest: string, airports: string[] | 'any', window?: WindowMonths): Promise<CheckFareResult> {
-    const existing = this.liveDealFor(dest, window);
+  private async runCheckFare(dest: string, airports: string[] | 'any', window?: WindowMonths, dates?: TripDates): Promise<CheckFareResult> {
+    const fits = (o: { origin: string | null; origins: string[] }) => airports === 'any' || airports.some((x) => o.origin === x || (!o.origin && o.origins.includes(x)));
+    const sameDates = (t: { departDate: string; returnDate: string | null }) => !dates || (t.departDate === dates.depart && t.returnDate === dates.ret);
+    // With exact dates, only a checked trip for those dates and airports will do.
+    const existing = dates
+      ? this.store.deals('live').find((x) => {
+        const c = this.store.candidate(x.candidateId);
+        return !!c && c.dest === dest && sameDates(c) && fits(c);
+      })
+      : this.liveDealFor(dest, window);
     if (existing) return { state: 'deal', dealId: existing.id, credits: 0 };
     const now = this.clock();
     const today = now.slice(0, 10);
     const since = new Date(Date.parse(now) - 7 * 864e5).toISOString();
-    const fits = (o: { origin: string | null; origins: string[] }) => airports === 'any' || airports.some((x) => o.origin === x || (!o.origin && o.origins.includes(x)));
     const seen = this.store.observationsSince(since)
-      .filter((o) => o.dest === dest && o.tripType === this.cfg.discoveryTripType && o.departDate >= today
+      .filter((o) => o.dest === dest && o.tripType === this.cfg.discoveryTripType && o.departDate >= today && sameDates(o)
         && departsWithin(o.departDate, now, this.cfg.windows, window) && fits(o));
     if (!seen.length) return { state: 'unavailable', message: 'This fare is no longer in our recent scans. Try another one.' };
     const o = seen.reduce((a, b) => (b.price < a.price ? b : a));

@@ -4,7 +4,7 @@
 //   GET  /api/deals/:id            deal card + A/B/C comparison
 //   POST /api/deals/:id/recheck    re-price before booking
 //   POST /api/deals/:id/booking?strategy=<kind>   who sells it, with links (spends searches)
-//   POST /api/gateways/:code/check?airports=   full price for a fare seen in discovery
+//   POST /api/gateways/:code/check?airports=&window=[&depart=&return=]   full price for a fare seen in discovery
 //   GET  /api/health               budget, performance, gaps (internal)
 //   GET  /api/prefs  PUT /api/prefs
 //   GET  /api/meta                 regions, airports, windows (for the UI)
@@ -80,7 +80,9 @@ export function handler(d: Discovery, opts: ApiOptions) {
         const ap = url.searchParams.get('airports');
         const airports = !ap || ap === 'any' ? 'any' : ap.split(',').filter((x) => /^[A-Z]{3}$/.test(x));
         const window = d.cfg.windows.find((w) => w === Number(url.searchParams.get('window')));
-        return send(res, 200, await d.checkFare(gw[1], airports, window));
+        const date = (k: string) => { const v = url.searchParams.get(k); return v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null; };
+        const depart = date('depart');
+        return send(res, 200, await d.checkFare(gw[1], airports, window, depart ? { depart, ret: date('return') } : undefined));
       }
       const bk = p.match(/^\/api\/deals\/([a-f0-9]+)\/booking$/);
       if (bk && req.method === 'POST') {

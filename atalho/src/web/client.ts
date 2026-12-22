@@ -42,8 +42,9 @@ export const api = {
   deal: (id: string) => fetch(apiUrl(`/api/deals/${id}`)).then(j<{ card: DealCard; comparison: ComparisonOut; status: 'live' | 'expired' }>),
   recheck: (id: string) => fetch(apiUrl(`/api/deals/${id}/recheck`), { method: 'POST' }).then(j<Recheck>),
   booking: (id: string, kind: string) => fetch(apiUrl(`/api/deals/${id}/booking?strategy=${encodeURIComponent(kind)}`), { method: 'POST' }).then(j<BookingResponse>),
-  checkFare: (code: string, airports: string[] | 'any', window: WindowMonths) =>
-    fetch(apiUrl(`/api/gateways/${code}/check?airports=${airports === 'any' ? 'any' : airports.join(',')}&window=${window}`), { method: 'POST' })
+  /** `dates` asks for that exact trip rather than the cheapest one to the destination. */
+  checkFare: (code: string, airports: string[] | 'any', window: WindowMonths, dates?: { departDate: string; returnDate: string | null }) =>
+    fetch(apiUrl(`/api/gateways/${code}/check?airports=${airports === 'any' ? 'any' : airports.join(',')}&window=${window}${dates ? `&depart=${dates.departDate}${dates.returnDate ? `&return=${dates.returnDate}` : ''}` : ''}`), { method: 'POST' })
       .then(j<{ state: 'deal'; dealId: string; credits: number } | { state: 'unavailable'; message: string }>),
   health: () => fetch(apiUrl('/api/health')).then(j<HealthResponse>),
   notifications: () => fetch(apiUrl('/api/notifications')).then(j<{ id: number; at: string; dealId: string; title: string; body: string }[]>),

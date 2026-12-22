@@ -37,7 +37,12 @@ async function main() {
   const unverified = unverifiedAirports(cfg);
   if (unverified.length) console.warn(`[atalho] international service not yet verified for: ${unverified.join(', ')} (set serviceVerifiedOn in config)`);
   const store = new Store(process.env.ATALHO_DB ?? 'atalho.db');
-  const d = new Discovery(cfg, store, providers(cfg));
+  const list = providers(cfg);
+  if (!list.some((x) => x.id.startsWith('mock'))) {
+    const gone = store.purgeMockData();
+    if (gone.searches || gone.observations) console.warn(`[atalho] live data: removed demo data (${gone.deals} deals, ${gone.observations} fares, ${gone.searches} searches and their credits)`);
+  }
+  const d = new Discovery(cfg, store, list);
 
   if (cmd === 'discover') {
     console.log(JSON.stringify(await d.runCycle(), null, 2));

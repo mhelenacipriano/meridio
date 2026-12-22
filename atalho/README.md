@@ -185,4 +185,5 @@ Arrays of objects with a `code` or `id` are merged by that key. Anything else re
 - **Estimates:** costs we have no data feed for are configured estimates: onward fares for screening, domestic positioning, airport transfers (cost and time), hotels and baggage fees. Trains and buses aren't modeled.
 - **Provider fields:** the Oceania kgmid (`/m/05nrg`) and SearchAPI.io's `time_period` / `typical_price` mapping should be checked against live responses.
 - **Booking:** booking stays external; each ticket links to a Google Flights search.
-- **Mock data:** the mock provider is deterministic and only for demos and tests. Its prices aren't realistic.
+- **Mock data:** the mock provider is deterministic and only for demos and tests. Its prices aren't realistic. When the API starts with a real key, it deletes all mock data (fares, deals, searches and the credits they were charged), so demo fares never show as real ones.
+- **Where to book:** a deal's "Where to book" button asks SerpApi who sells each ticket (`booking_token`). For a round trip, it first fetches the matching return flight (`departure_token`). Each ticket costs up to 3 searches, or 2 one-way, and repeat requests are served from the cache. "Book with …" opens the seller's page with the itinerary filled in.

@@ -3,7 +3,7 @@
 // when no API key is configured). Never used when a real key is present
 // unless explicitly asked for.
 
-import type { Engine, RegionId } from '../../shared/types';
+import type { BookingOffer, Engine, RegionId } from '../../shared/types';
 import {
   classify,
   type DealsQuery,
@@ -167,6 +167,8 @@ export class MockProvider implements FlightProvider {
   async flights(q: FlightsQuery): Promise<ProviderResponse<FlightsResult>> {
     this.calls.push({ engine: 'flights', q });
     if (this.opts.failAll) return { status: 'error', items: [], credits: 0, message: 'mock outage', dropped: 0, cached: false };
+    if (q.bookingToken) return this.offers(q.bookingToken);
+    if (q.departureToken) return this.returns(q);
     const leg = q.legs[0];
     // Like Google Flights with comma-separated airports: answer for the cheapest pair.
     let from = leg.from[0];
@@ -199,11 +201,36 @@ export class MockProvider implements FlightProvider {
     }
     const total = segs.reduce((s, x) => s + x.durationMin, 0) + (segs.length > 1 ? 130 : 0);
     const opt: FlightOption = {
-      segments: segs, price, totalDurationMin: total, bookingToken: `mock-${from}-${to}-${leg.date}`,
+      segments: segs, price, totalDurationMin: total,
+      // Like Google Flights: a round-trip outbound leads to its return flights, everything else to booking offers.
+      bookingToken: q.kind === 'round_trip' ? null : `mock|${segs.map((x) => x.carrier).join(',')}|${segs.map((x) => x.flightNumber).join(',')}|${price}`,
+      departureToken: q.kind === 'round_trip' ? `mock|${from}|${to}|${q.returnDate}|${price}` : null,
       layovers: segs.length > 1 ? [{ airport: hub!, minutes: 130, overnight: false }] : [],
     };
     const typical = Math.round(BASE_RT[tp?.region ?? 'europe'] * (tp?.factor ?? 1) * (q.kind === 'round_trip' ? 1 : 0.6));
     return { status: 'ok', items: [{ options: [opt], typicalRange: [Math.round(typical * 0.9), Math.round(typical * 1.1)] }], credits: 1, dropped: 0, cached: false };
+  }
+
+  /** Return flights for a round-trip outbound (departureToken). The price stays the round-trip price. */
+  private async returns(q: FlightsQuery): Promise<ProviderResponse<FlightsResult>> {
+    const [, from, to, back, price] = q.departureToken!.split('|');
+    const r = await this.flights({ ...q, kind: 'one_way', legs: [{ from: [to], to: [from], date: back }], returnDate: undefined, departureToken: undefined });
+    for (const o of r.items[0]?.options ?? []) {
+      o.price = Number(price);
+      o.bookingToken = `mock|${o.segments.map((x) => x.carrier).join(',')}|${o.segments.map((x) => x.flightNumber).join(',')}|${price}`;
+    }
+    return { ...r, credits: 1 };
+  }
+
+  /** Who sells it: the airline, and an agency a little dearer. */
+  private offers(token: string): ProviderResponse<FlightsResult> {
+    const [, carriers, flights, price] = token.split('|');
+    const p = Number(price);
+    const offers: BookingOffer[] = [
+      { seller: carriers.split(',')[0], airline: true, price: p, title: 'Economy', flights: flights.split(','), request: { url: 'https://example.com/book', postData: `itinerary=${encodeURIComponent(flights)}` }, part: 'together' },
+      { seller: 'Mock Travel', airline: false, price: Math.round(p * 1.03), title: null, flights: flights.split(','), request: { url: 'https://example.com/agency', postData: null }, part: 'together' },
+    ];
+    return { status: 'ok', items: [{ options: [], typicalRange: null, offers }], credits: 1, dropped: 0, cached: false };
   }
 }
 

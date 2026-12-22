@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { dateRange } from '../../shared/dates';
 import type { DealCard, DealTag, GatewayEntry, RegionId, TripType, WindowMonths } from '../../shared/types';
 import { api, type Feed, type FeedQuery, type Meta } from '../client';
-import { ago, brl, clock, dur } from '../format';
+import { ago, brl, clock, dur, flightsLink } from '../format';
 
 const TAG_CLASS: Record<DealTag, string> = {
   Direct: 'tag tag-neutral',
@@ -15,11 +15,6 @@ const TRIPS: { id: TripType; label: string }[] = [{ id: 'round_trip', label: 'Ro
 const winLabel = (w: number) => `${w} month${w > 1 ? 's' : ''}`;
 const KEY = 'atalho.filters.v2';
 const tripLabel = (t: TripType) => (t === 'one_way' ? 'one-way' : 'round-trip');
-
-function flightsSearch(from: string, to: string, depart: string, ret: string | null) {
-  const q = `Flights from ${from} to ${to} on ${depart}${ret ? ` returning ${ret}` : ' one way'}`;
-  return `https://www.google.com/travel/flights?q=${encodeURIComponent(q)}`;
-}
 
 export function DealCardView({ d, pct }: { d: DealCard; pct: boolean }) {
   const save = Math.round((1 - d.price / d.typical) * 100);
@@ -132,7 +127,7 @@ function FareSheet({ g, airports, onClose }: { g: GatewayEntry | null; airports:
                   {state.kind === 'checking' ? 'Checking live prices…' : 'Check full price & options'}
                 </button>
               )}
-            <a className="btn btn-secondary" href={flightsSearch(g.from, g.code, g.departDate, g.returnDate)} target="_blank" rel="noreferrer">
+            <a className="btn btn-secondary" href={flightsLink({ from: g.from, to: g.code, departDate: g.departDate, returnDate: g.returnDate })} target="_blank" rel="noreferrer">
               Open in Google Flights ↗
             </a>
           </div>

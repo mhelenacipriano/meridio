@@ -1,7 +1,7 @@
 // Common interface every flight-data provider implements, so providers can
 // be swapped, added, or used as fallbacks for one another.
 
-import type { Engine, ResultStatus } from '../../shared/types';
+import type { BookingOffer, Engine, ResultStatus } from '../../shared/types';
 
 export interface ExploreQuery {
   /** One or more departure airports (sent comma-separated where supported). */
@@ -40,6 +40,10 @@ export interface FlightsQuery {
   bags: number;
   adults: number;
   currency: string;
+  /** Round trip: list the return flights that go with this outbound (from FlightOption.departureToken). */
+  departureToken?: string;
+  /** List who sells this itinerary and at what price (from FlightOption.bookingToken). */
+  bookingToken?: string;
 }
 
 /** A fare seen in broad discovery (explore or deals). */
@@ -79,13 +83,18 @@ export interface FlightOption {
   totalDurationMin: number;
   /** Provider-level layover info; protected because it's one ticket. */
   layovers: { airport: string; minutes: number; overnight: boolean }[];
+  /** Set on one-way options and on return options: fetch booking offers with it. */
   bookingToken: string | null;
+  /** Set on round-trip outbound options: fetch the return flights with it. */
+  departureToken?: string | null;
 }
 
 export interface FlightsResult {
   options: FlightOption[];
   /** price_insights.typical_price_range when the provider gives it. */
   typicalRange: [number, number] | null;
+  /** Answer to a bookingToken query. */
+  offers?: BookingOffer[];
 }
 
 export interface ProviderResponse<T> {

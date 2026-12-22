@@ -7,7 +7,7 @@
 //   flights: departure_id, arrival_id, outbound_date, return_date, type (1/2/3),
 //            multi_city_json, bags, adults; response best_flights/other_flights/price_insights
 
-import type { Engine } from '../../shared/types';
+import type { BookingOffer, Engine } from '../../shared/types';
 import { countryIso } from '../../shared/countries';
 import {
   classify,
@@ -164,8 +164,14 @@ export class SerpApiProvider implements FlightProvider {
       params.outbound_date = l.date;
       params.return_date = q.kind === 'round_trip' ? q.returnDate : undefined;
     }
+    if (q.bookingToken) params.booking_token = q.bookingToken;
+    else if (q.departureToken) params.departure_token = q.departureToken;
     const r = await this.call('flights', params);
     if (!r.body) return { status: r.status, items: [], credits: r.credits, message: r.message, dropped: 0, cached: false };
+    if (q.bookingToken) {
+      const { offers, dropped } = parseBookingOptions(r.body.booking_options);
+      return { status: classify(offers.length, dropped), items: offers.length ? [{ options: [], typicalRange: null, offers }] : [], credits: r.credits, dropped, cached: false };
+    }
     const options: FlightOption[] = [];
     let dropped = 0;
     for (const o of [...(r.body.best_flights ?? []), ...(r.body.other_flights ?? [])] as Raw[]) {
@@ -174,7 +180,8 @@ export class SerpApiProvider implements FlightProvider {
       options.push({
         price,
         totalDurationMin: num(o.total_duration) ?? 0,
-        bookingToken: o.booking_token ?? o.departure_token ?? null,
+        bookingToken: o.booking_token ?? null,
+        departureToken: o.departure_token ?? null,
         layovers: ((o.layovers ?? []) as Raw[]).map((l) => ({ airport: l.id, minutes: num(l.duration) ?? 0, overnight: !!l.overnight })),
         segments: (o.flights as Raw[]).map((s) => {
           const fn = String(s.flight_number ?? '');
@@ -204,4 +211,27 @@ function num(v: unknown): number | null {
   if (v == null || v === '') return null;
   const n = typeof v === 'number' ? v : Number(String(v).replace(/[^\d.]/g, ''));
   return Number.isFinite(n) ? n : null;
+}
+
+/** booking_options → offers. A seller selling each direction separately gives a departing and a returning offer. */
+export function parseBookingOptions(raw: unknown): { offers: BookingOffer[]; dropped: number } {
+  const offers: BookingOffer[] = [];
+  let dropped = 0;
+  for (const b of (Array.isArray(raw) ? raw : []) as Raw[]) {
+    const parts: [BookingOffer['part'], Raw | undefined][] = b.separate_tickets ? [['departing', b.departing], ['returning', b.returning]] : [['together', b.together]];
+    for (const [part, x] of parts) {
+      if (!x) continue;
+      const price = num(x.price);
+      if (price == null || !x.book_with) { dropped++; continue; }
+      const url = typeof x.booking_request?.url === 'string' ? x.booking_request.url : '';
+      offers.push({
+        seller: String(x.book_with), airline: !!x.airline, price, title: x.option_title ? String(x.option_title) : null,
+        flights: Array.isArray(x.marketed_as) ? x.marketed_as.map(String) : [],
+        // Only https links: this ends up as a form action or link in the browser.
+        request: url.startsWith('https://') ? { url, postData: typeof x.booking_request.post_data === 'string' ? x.booking_request.post_data : null } : null,
+        part,
+      });
+    }
+  }
+  return { offers, dropped };
 }

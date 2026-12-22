@@ -1,17 +1,14 @@
 import { useEffect, useState } from 'react';
-import type { ComparisonOut, DealCard, StrategyResult } from '../../shared/types';
+import type { BookingOffer, BookingResponse, ComparisonOut, DealCard, StrategyResult, TicketBooking } from '../../shared/types';
+import { bookingSearchCount, bookingsOf } from '../../shared/bookings';
+import { dateRange } from '../../shared/dates';
 import { api, type Recheck } from '../client';
-import { ago, brl, dur, longDate } from '../format';
+import { ago, brl, dur, flightsLink, longDate } from '../format';
 import { isSaved, toggleSaved } from './Saved';
 
 const RISK_COLOR = { Low: 'var(--color-neutral-800)', Medium: 'var(--color-accent-600)', High: 'var(--color-accent-700)' } as const;
 const RISK_N = { Low: 1, Medium: 2, High: 3 } as const;
 const KIND = { conventional: 'Conventional', gateway_onward: 'Cheap gateway + onward', positioning: 'Domestic positioning', positioning_gateway: 'Positioning + gateway' } as const;
-
-/** Google Flights search for one ticket, so the user can book it themselves. */
-function flightsLink(from: string, to: string, date: string) {
-  return `https://www.google.com/travel/flights?q=${encodeURIComponent(`Flights from ${from} to ${to} on ${date} one way`)}`;
-}
 
 function Strategy({ s, comp }: { s: StrategyResult; comp: ComparisonOut }) {
   const baseline = !comp.strategies.some((x) => x.kind === 'conventional') || s.kind === 'conventional';
@@ -66,7 +63,16 @@ function Strategy({ s, comp }: { s: StrategyResult; comp: ComparisonOut }) {
           </div>
         </div>
       </div>
-      <div className="sec"><span className="sec-label">Leg by leg{comp.returnDate ? ' (outbound; the return mirrors it)' : ''}</span>{items}</div>
+      <div className="sec">
+        <span className="sec-label">{comp.returnDate ? 'Outbound flights' : 'Leg by leg'}</span>
+        {items}
+        {comp.returnDate && (
+          <div className="leg-return">
+            <strong>Return: {longDate(comp.returnDate)}{s.separateTickets ? ' (dates per ticket below)' : ''}</strong>
+            <span>The price is for the round trip. “Where to book” below shows the matching return flight; on Google Flights you pick it after the outbound.</span>
+          </div>
+        )}
+      </div>
       <div className="sec">
         <span className="sec-label" style={{ marginBottom: 8 }}>Cost breakdown{comp.passengers > 1 ? ` · ${comp.passengers} travellers` : ''}</span>
         {cashCosts.map((c) => (
@@ -90,14 +96,99 @@ function Strategy({ s, comp }: { s: StrategyResult; comp: ComparisonOut }) {
         )}
       </div>
       <div className="cta">
-        {s.separateTickets
-          ? s.legs.filter((l, i, a) => a.findIndex((x) => x.ticket === l.ticket) === i).map((l) => {
-            const last = [...s.legs].reverse().find((x) => x.ticket === l.ticket)!;
-            return <a key={l.ticket} className={s.best ? 'btn btn-primary' : 'btn btn-secondary'} style={{ marginTop: 8 }} href={flightsLink(l.from, last.to, comp.departDate)} target="_blank" rel="noreferrer">Find ticket {l.ticket}: {l.from} → {last.to} ↗</a>;
-          })
-          : <a className={s.best ? 'btn btn-primary' : 'btn btn-secondary'} href={flightsLink(s.legs[0].from, s.legs[s.legs.length - 1].to, comp.departDate)} target="_blank" rel="noreferrer">Find on Google Flights ↗</a>}
+        <WhereToBook s={s} comp={comp} />
+        <div className="gf-links">
+          <span className="small">Or search Google Flights yourself:</span>
+          {bookingsOf(s, comp).map((b) => (
+            <a key={b.ticket} href={flightsLink(b)} target="_blank" rel="noreferrer">
+              {s.separateTickets ? `Ticket ${b.ticket}: ${b.from} → ${b.to}` : `${b.from} → ${b.to}`} · {dateRange(b.departDate, b.returnDate)}{b.returnDate ? ', round trip' : ', one way'} ↗
+            </a>
+          ))}
+        </div>
       </div>
     </article>
+  );
+}
+
+type BookState = { kind: 'idle' } | { kind: 'loading' } | { kind: 'failed'; message: string } | { kind: 'done'; tickets: TicketBooking[] };
+
+/** Live offers from the airline and agencies for this strategy's tickets, each linking to a pre-filled booking page. */
+function WhereToBook({ s, comp }: { s: StrategyResult; comp: ComparisonOut }) {
+  const [st, setSt] = useState<BookState>({ kind: 'idle' });
+  const load = () => {
+    setSt({ kind: 'loading' });
+    api.booking(comp.dealId, s.kind).then(
+      (r: BookingResponse) => setSt(r.state === 'ok' ? { kind: 'done', tickets: r.tickets } : { kind: 'failed', message: r.message }),
+      () => setSt({ kind: 'failed', message: 'Something went wrong. Try again, or use Google Flights below.' }),
+    );
+  };
+  if (st.kind === 'done') {
+    return (
+      <div className="book">
+        <span className="sec-label">Where to book</span>
+        {st.tickets.map((t) => <TicketOffers key={t.ticket} t={t} separate={s.separateTickets} />)}
+        <span className="small">Seller prices are the fare for {comp.passengers > 1 ? `${comp.passengers} travellers` : 'one traveller'}; bag fees may be extra (our total above includes them). Prices can change until you pay.</span>
+      </div>
+    );
+  }
+  const busy = st.kind === 'loading';
+  return (
+    <div className="book-start">
+      <button className={s.best ? 'btn btn-primary' : 'btn btn-secondary'} onClick={load} disabled={busy} aria-busy={busy}>
+        {busy ? 'Asking the airline and agencies…' : s.separateTickets ? `Where to book these ${s.tickets} tickets` : 'Where to book'}
+      </button>
+      <span className="small" role={st.kind === 'failed' ? 'alert' : undefined}>
+        {st.kind === 'failed' ? st.message
+          : busy ? 'This can take up to a minute.'
+            : `Live prices from the airline and agencies, each with a link to book. Uses up to ${bookingSearchCount(s, !!comp.returnDate)} searches.`}
+      </span>
+    </div>
+  );
+}
+
+const PART = { together: null, departing: 'Outbound only', returning: 'Return only' } as const;
+
+function TicketOffers({ t, separate }: { t: TicketBooking; separate: boolean }) {
+  return (
+    <section className="book-ticket" aria-label={`Ticket ${t.ticket}`}>
+      {separate && <h4>Ticket {t.ticket}: {t.from} → {t.to} · {dateRange(t.departDate, t.returnDate)}</h4>}
+      {t.returnLegs.length > 0 && (
+        <div className="book-return">
+          <strong>Return flight{t.returnDate ? ` · ${longDate(t.returnDate)}` : ''}</strong>
+          {t.returnLegs.map((l, i) => (
+            <span key={i}>{l.from} {l.departTime} → {l.to} {l.arriveTime} · {l.flightNumber.startsWith(l.carrier) ? l.flightNumber : `${l.carrier} ${l.flightNumber}`} · {dur(l.durationMin)}</span>
+          ))}
+        </div>
+      )}
+      {t.message && <div className="notice">{t.message}</div>}
+      {t.offers.length > 0 && (
+        <ul className="offers">
+          {t.offers.map((o, i) => (
+            <li className="offer" key={i}>
+              <div className="offer-who">
+                <strong>{o.seller}</strong>
+                <span className="small">{[o.airline ? 'Airline' : 'Travel agency', PART[o.part], o.title].filter(Boolean).join(' · ')}</span>
+              </div>
+              <span className="offer-price">{brl(o.price)}</span>
+              <BookLink o={o} first={i === 0} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Opens the seller's page with the itinerary filled in. Google's booking links need a form POST. */
+function BookLink({ o, first }: { o: BookingOffer; first: boolean }) {
+  const cls = first ? 'btn btn-primary' : 'btn btn-secondary';
+  if (!o.request) return <span className="small">Book on their site or by phone</span>;
+  if (!o.request.postData) return <a className={cls} href={o.request.url} target="_blank" rel="noreferrer">Book with {o.seller} ↗</a>;
+  return (
+    <form method="post" action={o.request.url} target="_blank" rel="noreferrer">
+      {[...new URLSearchParams(o.request.postData)].map(([k, v], i) => <input key={i} type="hidden" name={k} value={v} />)}
+      <button className={cls} type="submit">Book with {o.seller} ↗</button>
+    </form>
   );
 }
 

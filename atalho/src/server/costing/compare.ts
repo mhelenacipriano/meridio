@@ -13,6 +13,8 @@ export interface TicketIn {
   segments: Segment[];
   /** Fare for all passengers, in BRL. Round-trip price when roundTrip. */
   price: number;
+  /** Set on a round-trip ticket: the day its return flight leaves. */
+  returnDate?: string;
   provider: string;
   source: string;
 }
@@ -206,7 +208,12 @@ export function evaluateStrategy(cfg: Config, ctx: CompareContext, s: StrategyIn
     : stops.join(' → ');
   return {
     kind: s.kind, letter: LETTER[s.kind], title: titleFor(s, ctx), path, tickets: s.tickets.length, separateTickets: separate,
-    legs, connections: conns.map(({ afterIndex: _a, nextTicket: _n, ...c }) => c), costs, total, effectiveTotal, doorToDoorMin, risk, risks,
+    legs, connections: conns.map(({ afterIndex: _a, nextTicket: _n, ...c }) => c),
+    bookings: s.tickets.map((t, i) => ({
+      ticket: i + 1, from: t.segments[0].from, to: t.segments[t.segments.length - 1].to,
+      departDate: t.segments[0].depart.slice(0, 10), returnDate: ctx.roundTrip ? t.returnDate ?? null : null,
+    })),
+    costs, total, effectiveTotal, doorToDoorMin, risk, risks,
   };
 }
 
@@ -239,7 +246,7 @@ function titleFor(s: StrategyIn, ctx: CompareContext): string {
   return `Position, then via ${ctx.cityOf(s.tickets[1].segments[s.tickets[1].segments.length - 1].to)}`;
 }
 
-function dayShift(depart: string, arrive: string): string {
+export function dayShift(depart: string, arrive: string): string {
   const d = Math.round((Date.parse(arrive.slice(0, 10)) - Date.parse(depart.slice(0, 10))) / 864e5);
   return d > 0 ? ` +${d}` : '';
 }

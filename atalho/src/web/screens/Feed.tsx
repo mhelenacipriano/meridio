@@ -288,16 +288,11 @@ export function FeedScreen() {
         </button>
         <div className="filters-body" data-open={filtersOpen}>
           <div className="filters-controls">
-            <div className="filters-row">
+            <div className="filters-row filters-top">
               <div className="fgroup">
                 <span className="filter-label" id="from-label">Departing from</span>
-                <div className="from-row">
-                  <div className="seg" role="radiogroup" aria-labelledby="from-label">
-                    <label className="seg-opt"><input type="radio" name="from" checked={!any} onChange={() => set({ airports: mine })} />My airports</label>
-                    <label className="seg-opt"><input type="radio" name="from" checked={any} onChange={() => set({ airports: 'any' })} />Any Brazilian airport</label>
-                  </div>
-                  {!any && <AirportPicker airports={meta.airports} selected={mine} onToggle={toggle} />}
-                </div>
+                <AirportPicker airports={meta.airports} selected={mine} any={any} labelledBy="from-label"
+                  onMine={() => set({ airports: mine })} onAny={() => set({ airports: 'any' })} onToggle={toggle} />
               </div>
               <Seg label="When" value={q.window} options={meta.windows.map((w) => ({ id: w, label: winLabel(w), short: `${w} mo` }))} onChange={(w) => set({ window: w as WindowMonths })} />
             </div>

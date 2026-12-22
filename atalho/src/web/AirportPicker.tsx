@@ -9,8 +9,21 @@ export function matchAirports(airports: Meta['airports'], query: string) {
   return airports.filter((a) => !q || plain(a.code).startsWith(q) || plain(a.city).includes(q));
 }
 
-/** Dropdown with a search box for choosing departure airports. Each pick applies at once. */
-export function AirportPicker({ airports, selected, onToggle }: { airports: Meta['airports']; selected: string[]; onToggle: (code: string) => void }) {
+interface Props {
+  airports: Meta['airports'];
+  selected: string[];
+  any: boolean;
+  labelledBy: string;
+  onMine: () => void;
+  onAny: () => void;
+  onToggle: (code: string) => void;
+}
+
+/**
+ * "My airports" or any: "My airports" opens a searchable list, and the chosen
+ * airports show as tags underneath. Each pick applies at once.
+ */
+export function AirportPicker({ airports, selected, any, labelledBy, onMine, onAny, onToggle }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -40,35 +53,59 @@ export function AirportPicker({ airports, selected, onToggle }: { airports: Meta
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (current) onToggle(current.code);
-    } else if (e.key === 'Escape') { e.preventDefault(); close(); }
+    }
+  };
+
+  const cityOf = (code: string) => airports.find((a) => a.code === code)?.city ?? '';
+  const mine = () => {
+    if (any) { onMine(); show(); } else if (open) setOpen(false); else show();
   };
 
   return (
-    <div className="picker" ref={root}>
-      <button ref={button} className="picker-button" aria-haspopup="listbox" aria-expanded={open} onClick={() => (open ? setOpen(false) : show())}>
-        <span>{selected.join(', ')}</span><span aria-hidden>▾</span>
-      </button>
-      {open && (
-        <div className="picker-panel">
-          <input className="picker-input" autoFocus role="combobox" aria-expanded="true" aria-controls={`${id}-list`}
-            aria-activedescendant={current ? `${id}-${current.code}` : undefined} aria-label="Search airports" placeholder="Search city or code"
-            value={query} onChange={(e) => { setQuery(e.target.value); setActive(0); }} onKeyDown={onKey} />
-          <ul className="picker-list" role="listbox" aria-multiselectable="true" aria-label="Airports" id={`${id}-list`}>
-            {found.map((a, i) => (
-              <li key={a.code} id={`${id}-${a.code}`} role="option" aria-selected={selected.includes(a.code)} data-active={a === current}
-                className="picker-option" onPointerMove={() => setActive(i)} onPointerDown={(e) => e.preventDefault()} onClick={() => onToggle(a.code)}>
-                <span className="picker-check" aria-hidden>{selected.includes(a.code) ? '✓' : ''}</span>
-                <strong>{a.code}</strong> <span>{a.city}</span>
-              </li>
-            ))}
-          </ul>
-          {!found.length && <div className="picker-none">No airport matches “{query}”.</div>}
-          <div className="picker-foot">
-            <span>{selected.length === 1 ? 'Keep at least one airport.' : `${selected.length} selected`}</span>
-            <button className="linkbtn" onClick={close}>Done</button>
-          </div>
+    <>
+      <div className="picker" ref={root} onKeyDown={(e) => { if (open && e.key === 'Escape') { e.preventDefault(); close(); } }}>
+        <div className="seg" role="group" aria-labelledby={labelledBy}>
+          <button ref={button} type="button" className="seg-opt" aria-pressed={!any} aria-haspopup="listbox" aria-expanded={open} onClick={mine}>
+            My airports <span aria-hidden>▾</span>
+          </button>
+          <button type="button" className="seg-opt" aria-pressed={any} onClick={() => { setOpen(false); onAny(); }}>Any Brazilian airport</button>
         </div>
+        {open && (
+          <div className="picker-panel">
+            <input className="picker-input" autoFocus role="combobox" aria-expanded="true" aria-controls={`${id}-list`}
+              aria-activedescendant={current ? `${id}-${current.code}` : undefined} aria-label="Search airports" placeholder="Search city or code"
+              value={query} onChange={(e) => { setQuery(e.target.value); setActive(0); }} onKeyDown={onKey} />
+            <ul className="picker-list" role="listbox" aria-multiselectable="true" aria-label="Airports" id={`${id}-list`}>
+              {found.map((a, i) => (
+                <li key={a.code} id={`${id}-${a.code}`} role="option" aria-selected={selected.includes(a.code)} data-active={a === current}
+                  className="picker-option" onPointerMove={() => setActive(i)} onPointerDown={(e) => e.preventDefault()} onClick={() => onToggle(a.code)}>
+                  <span className="picker-check" aria-hidden>{selected.includes(a.code) ? '✓' : ''}</span>
+                  <strong>{a.code}</strong> <span>{a.city}</span>
+                </li>
+              ))}
+            </ul>
+            {!found.length && <div className="picker-none">No airport matches “{query}”.</div>}
+            <div className="picker-foot">
+              <span>{selected.length === 1 ? 'Keep at least one airport.' : `${selected.length} selected`}</span>
+              <button className="linkbtn" onClick={close}>Done</button>
+            </div>
+          </div>
+        )}
+      </div>
+      {!any && (
+        <ul className="tags" aria-label="Selected airports">
+          {selected.map((code) => (
+            <li key={code}>
+              {selected.length === 1 ? <span className="tag"><strong>{code}</strong> {cityOf(code)}</span> : (
+                <button type="button" className="tag" aria-label={`Remove ${cityOf(code)} (${code})`}
+                  onClick={() => { onToggle(code); button.current?.focus(); }}>
+                  <strong>{code}</strong> {cityOf(code)} <span className="tag-x" aria-hidden>×</span>
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
-    </div>
+    </>
   );
 }

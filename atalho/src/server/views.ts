@@ -118,12 +118,10 @@ export function feed(d: Discovery, f: FeedFilters): FeedResponse & { notice: str
   return {
     region: f.region,
     fares: fareList(d, f, notice),
-    gateways: f.region === 'europe'
-      ? cheapEntries(d.cfg, d.store, now, { origins: sel ? [...sel] : undefined, window: f.window }).map((g) => {
-        const deal = d.liveDealFor(g.code, f.window);
-        return { ...g, dealId: deal?.id ?? null, dealPrice: deal?.bestTotal ?? null };
-      })
-      : [],
+    gateways: cheapEntries(d.cfg, d.store, now, { region: f.region, origins: sel ? [...sel] : undefined, window: f.window }).map((g) => {
+      const deal = d.liveDealFor(g.code, f.window);
+      return { ...g, dealId: deal?.id ?? null, dealPrice: deal?.bestTotal ?? null };
+    }),
     updatedAt: updated,
     coverage: {
       status: last ? (last.status as FeedResponse['coverage']['status']) : 'unknown',

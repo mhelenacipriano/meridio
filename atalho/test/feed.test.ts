@@ -163,3 +163,19 @@ describe('entry cards from a search of several airports', () => {
     expect(g.find((x) => x.code === 'OPO')).toMatchObject({ from: 'REC' });
   });
 });
+
+describe('the entry row for every region', () => {
+  it('shows the cheapest fares of the selected region only', () => {
+    const { d, store } = makeDiscovery();
+    const row = { observedAt: d.clock(), origin: 'GRU', origins: ['GRU'], windowMonths: 3 as const, tripType: 'round_trip' as const,
+      departDate: '2027-01-20', returnDate: '2027-01-27', typical: null, stops: 0, durationMin: 600, provider: 'serpapi', engine: 'explore' as const };
+    store.addObservations([
+      { ...row, dest: 'JFK', destName: 'New York', country: 'US', region: 'north_america', price: 3200 },
+      { ...row, dest: 'LIS', destName: 'Lisbon', country: 'PT', region: 'europe', price: 3000 },
+    ]);
+    const at = (region: 'europe' | 'north_america' | 'asia') => feed(d, { ...base, region, airports: 'any' }).gateways.map((g) => g.code);
+    expect(at('north_america')).toEqual(['JFK']);
+    expect(at('europe')).toEqual(['LIS']);
+    expect(at('asia')).toEqual([]);
+  });
+});

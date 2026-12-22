@@ -148,11 +148,11 @@ function FareSheet({ g, airports, window: months, onClose }: { g: GatewayEntry |
   );
 }
 
-function Gateways({ feed, when, dealPct, onOpen, onWiden }: { feed: Feed; when: string; dealPct: number; onOpen: (g: GatewayEntry) => void; onWiden: (() => void) | null }) {
+function Gateways({ feed, title, newAirports, when, dealPct, onOpen, onWiden }: { feed: Feed; title: string; newAirports: boolean; when: string; dealPct: number; onOpen: (g: GatewayEntry) => void; onWiden: (() => void) | null }) {
   return (
     <section className="strip" aria-labelledby="strip-title">
       <div className="strip-head">
-        <h3 id="strip-title">Cheapest way into Europe right now</h3>
+        <h3 id="strip-title">{title}</h3>
         <span>Cheapest seen for departures in the next {when}. Not all are deals: a deal is at least {dealPct}% below usual.</span>
       </div>
       {feed.gateways.length === 0 && (
@@ -165,7 +165,7 @@ function Gateways({ feed, when, dealPct, onOpen, onWiden }: { feed: Feed; when: 
         {feed.gateways.map((g, i) => {
           const inner = (
             <>
-              <span className="gw-rank">0{i + 1}{g.monitored === 'unmonitored' ? ' · new' : ''}</span>
+              <span className="gw-rank">0{i + 1}{newAirports && g.monitored === 'unmonitored' ? ' · new' : ''}</span>
               <span className="gw-code">{g.code}</span>
               <span className="gw-city">{g.city} · from {g.from ?? g.origins.join('/')}</span>
               <span className="gw-price">{brl(g.price)}</span>
@@ -286,7 +286,11 @@ export function FeedScreen() {
         </div>
       </section>
 
-      {q.region === 'europe' && feed && <Gateways feed={feed} dealPct={dealPct} when={q.window === 1 ? 'month' : winLabel(q.window)} onOpen={setSheet} onWiden={q.window < 12 ? () => set({ window: 12 as WindowMonths }) : null} />}
+      {/* Not while the last region's answer is still on screen. */}
+      {feed && feed.region === q.region && <Gateways feed={feed} dealPct={dealPct}
+        title={q.region === 'brazil_domestic' ? 'Cheapest trips within Brazil right now' : `Cheapest way into ${regionName} right now`}
+        // Only Europe has a watched list of airports, so only there is one "new".
+        newAirports={q.region === 'europe'} when={q.window === 1 ? 'month' : winLabel(q.window)} onOpen={setSheet} onWiden={q.window < 12 ? () => set({ window: 12 as WindowMonths }) : null} />}
       <FareSheet g={sheet} airports={q.airports} window={q.window} onClose={() => setSheet(null)} />
 
       <section className="deals" aria-live="polite" aria-busy={loading} aria-labelledby="deals-title">

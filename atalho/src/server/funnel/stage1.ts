@@ -103,7 +103,16 @@ export interface Stage1Result {
   queries: number;
   credits: number;
   statuses: Record<string, number>;
+  /** Planned searches not run: asked recently enough, or over this run's budget allowance. */
+  skipped: { recent: number; budget: number };
+  /** The last provider error of the run, so the log says why searches fail. */
+  lastError?: string;
+  /** True when the run gave up because every recent search was failing. */
+  stoppedAfterErrors?: boolean;
 }
+
+/** A provider that fails this many times in a row is down or misconfigured: stop until the next run. */
+const MAX_CONSECUTIVE_ERRORS = 5;
 
 /** Run planned Stage 1 queries within each bucket's cycle allowance. */
 export async function runStage1(
@@ -120,7 +129,8 @@ export async function runStage1(
     other_intl: budget.cycleAllowance('other_intl', now),
   };
   const shares = budget.shares(now);
-  const out: Stage1Result = { observations: [], queries: 0, credits: 0, statuses: {} };
+  const out: Stage1Result = { observations: [], queries: 0, credits: 0, statuses: {}, skipped: { recent: 0, budget: 0 } };
+  let errorsInARow = 0;
   const tripType: TripType = cfg.discoveryTripType;
 
   for (const p of plan) {
@@ -129,13 +139,14 @@ export async function runStage1(
     const provider = hub.providers(p.engine)[0];
     if (!provider) continue;
     const key = Hub.cacheKey(provider.id, p.engine, p.query);
-    if (store.getCache(key, cfg.cache.freshnessHours[p.engine], now)) continue;
+    if (store.getCache(key, cfg.cache.freshnessHours[p.engine], now)) { out.skipped.recent++; continue; }
     // Far-out windows and low-priority regions are re-searched less often.
     const prio = p.region ? cfg.regions.find((r) => r.id === p.region)!.priority : 3;
     const refresh = Math.min(...p.windows.map((w) => cfg.cache.refreshHoursByWindow[w] ?? 12)) * (prio <= 1 ? cfg.cache.lowPriorityRefreshFactor : 1);
     const last = store.lastSearch(key);
-    if (last && Date.parse(now) - Date.parse(last.at) < refresh * 3600e3) continue;
-    if (allowance[p.bucket] < cost) continue;
+    // A failed search told us nothing (and isn't billed), so it doesn't count as asked.
+    if (last && last.status !== 'error' && Date.parse(now) - Date.parse(last.at) < refresh * 3600e3) { out.skipped.recent++; continue; }
+    if (allowance[p.bucket] < cost) { out.skipped.budget++; continue; }
 
     // Deals results span every region, so their credits are split by bucket share.
     const account: LedgerAccount | ((items: unknown[], credits: number) => Partial<Record<LedgerAccount, number>>) =
@@ -144,13 +155,18 @@ export async function runStage1(
         : p.bucket;
     const meta = { stage: 'stage1' as const, origins: p.origins, region: p.region, windowMonths: p.windows.length === 1 ? p.windows[0] : Math.max(...p.windows) as WindowMonths, account, gateAccount: p.bucket };
     const res = p.engine === 'explore' ? await hub.explore(p.query as ExploreQuery, meta) : await hub.deals(p.query as DealsQuery, meta);
-    if (res.skipped === 'budget') { allowance[p.bucket] = 0; continue; }
+    if (res.skipped === 'budget') { allowance[p.bucket] = 0; out.skipped.budget++; continue; }
     out.queries++;
     out.credits += res.credits;
     out.statuses[res.status] = (out.statuses[res.status] ?? 0) + 1;
     if (p.engine === 'deals') {
       for (const b of Object.keys(allowance) as BucketId[]) allowance[b] -= res.credits * shares[b];
     } else allowance[p.bucket] -= res.credits;
+
+    if (res.status === 'error') {
+      out.lastError = res.message?.replace(/(api_key=)[^&\s]+/gi, '$1***');
+      if (++errorsInARow >= MAX_CONSECUTIVE_ERRORS) { out.stoppedAfterErrors = true; break; }
+    } else errorsInARow = 0;
 
     for (const item of res.items) {
       const row = toObservation(cfg, item, p, res.provider ?? 'unknown', tripType, now);

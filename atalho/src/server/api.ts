@@ -3,6 +3,7 @@
 //   POST /api/feed/retry?region=&airports=   try another source (recovery pool)
 //   GET  /api/deals/:id            deal card + A/B/C comparison
 //   POST /api/deals/:id/recheck    re-price before booking
+//   POST /api/gateways/:code/check?airports=   full price for a fare seen in discovery
 //   GET  /api/health               budget, performance, gaps (internal)
 //   GET  /api/prefs  PUT /api/prefs
 //   GET  /api/meta                 regions, airports, windows (for the UI)
@@ -71,6 +72,12 @@ export function handler(d: Discovery, opts: ApiOptions) {
         const ap = q.get('airports');
         const airports = !ap || ap === 'any' ? 'any' : ap.split(',').filter((x) => /^[A-Z]{3}$/.test(x));
         return send(res, 200, await d.retryScope(region, airports));
+      }
+      const gw = p.match(/^\/api\/gateways\/([A-Z]{3})\/check$/);
+      if (gw && req.method === 'POST') {
+        const ap = url.searchParams.get('airports');
+        const airports = !ap || ap === 'any' ? 'any' : ap.split(',').filter((x) => /^[A-Z]{3}$/.test(x));
+        return send(res, 200, await d.checkFare(gw[1], airports));
       }
       const m = p.match(/^\/api\/deals\/([a-f0-9]+)(\/recheck)?$/);
       if (m && req.method === 'GET' && !m[2]) {

@@ -37,6 +37,9 @@ export const api = {
   retry: (q: FeedQuery) => fetch(apiUrl(`/api/feed/retry?${qs(q)}`), { method: 'POST' }).then(j<{ status: string; provider: string | null; deals: number }>),
   deal: (id: string) => fetch(apiUrl(`/api/deals/${id}`)).then(j<{ card: DealCard; comparison: ComparisonOut; status: 'live' | 'expired' }>),
   recheck: (id: string) => fetch(apiUrl(`/api/deals/${id}/recheck`), { method: 'POST' }).then(j<Recheck>),
+  checkFare: (code: string, airports: string[] | 'any') =>
+    fetch(apiUrl(`/api/gateways/${code}/check?airports=${airports === 'any' ? 'any' : airports.join(',')}`), { method: 'POST' })
+      .then(j<{ state: 'deal'; dealId: string; credits: number } | { state: 'unavailable'; message: string }>),
   health: () => fetch(apiUrl('/api/health')).then(j<HealthResponse>),
   notifications: () => fetch(apiUrl('/api/notifications')).then(j<{ id: number; at: string; dealId: string; title: string; body: string }[]>),
 };

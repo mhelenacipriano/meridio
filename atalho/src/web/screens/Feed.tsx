@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { DealCard, DealTag, RegionId, TripType, WindowMonths } from '../../shared/types';
+import { dateRange } from '../../shared/dates';
+import type { DealCard, DealTag, GatewayEntry, RegionId, TripType, WindowMonths } from '../../shared/types';
 import { api, type Feed, type FeedQuery, type Meta } from '../client';
 import { ago, brl, clock, dur } from '../format';
 
@@ -9,50 +10,180 @@ const TAG_CLASS: Record<DealTag, string> = {
   "You didn't search this": 'tag tag-outline',
   'Unexpected gateway': 'tag tag-outline',
 };
-const TRIPS: { id: TripType; label: string }[] = [
-  { id: 'one_way', label: 'One-way' }, { id: 'round_trip', label: 'Round-trip' }, { id: 'multi_city', label: 'Multi-city' }, { id: 'open_jaw', label: 'Open-jaw' },
-];
+// Discovery finds one-way and round-trip fares; multi-city and open-jaw are priced per deal.
+const TRIPS: { id: TripType; label: string }[] = [{ id: 'round_trip', label: 'Round-trip' }, { id: 'one_way', label: 'One-way' }];
 const winLabel = (w: number) => `${w} month${w > 1 ? 's' : ''}`;
-const KEY = 'atalho.filters.v1';
+const KEY = 'atalho.filters.v2';
+const tripLabel = (t: TripType) => (t === 'one_way' ? 'one-way' : 'round-trip');
+
+function flightsSearch(from: string, to: string, depart: string, ret: string | null) {
+  const q = `Flights from ${from} to ${to} on ${depart}${ret ? ` returning ${ret}` : ' one way'}`;
+  return `https://www.google.com/travel/flights?q=${encodeURIComponent(q)}`;
+}
 
 export function DealCardView({ d, pct }: { d: DealCard; pct: boolean }) {
-  const badge = pct ? `−${Math.round((1 - d.price / d.typical) * 100)}% vs typical` : `${brl(d.typical - d.price)} below typical`;
+  const save = Math.round((1 - d.price / d.typical) * 100);
+  const badge = pct ? `−${save}% vs typical` : `${brl(d.typical - d.price)} below typical`;
+  const from = d.route.split(' ')[0];
   return (
-    <a className="deal" href={`#/deal/${d.id}`} aria-label={`${d.city}, ${brl(d.price)}${d.selfTransfer ? ', separate tickets' : ''}`}>
-      <div className="photo grayscale">Photo · {d.city}</div>
+    <a className="deal" href={`#/deal/${d.id}`} aria-label={`${d.city}, ${brl(d.price)}, ${save}% below typical${d.selfTransfer ? ', separate tickets' : ''}`}>
+      <div className="deal-hero" aria-hidden>
+        <span className="deal-hero-from">from {from}</span>
+        <span className="deal-hero-code">{d.code}</span>
+      </div>
       <div className="deal-body">
         <div className="deal-top">
-          <div><div className="deal-city">{d.city}</div><div className="deal-sub">{d.country} · {d.code}</div></div>
+          <div><div className="deal-city">{d.city}</div><div className="deal-sub">{d.country}</div></div>
           <span className="badge">{badge}</span>
         </div>
         <div className="price-row"><span className="price">{brl(d.price)}</span><span className="typical">typical <s>{brl(d.typical)}</s></span></div>
         <dl className="facts">
-          <dt>Route</dt><dd style={{ fontWeight: 600 }}>{d.route} · {d.stops}</dd>
-          <dt>Dates</dt><dd>{d.dates}</dd>
+          <dt>Dates</dt><dd style={{ fontWeight: 600 }}>{d.dates}</dd>
+          <dt>Route</dt><dd>{d.route} · {d.stops}</dd>
           <dt>Travel</dt><dd>{d.durationMin ? dur(d.durationMin) : '—'} door to door</dd>
         </dl>
-        <div className="tags">{d.tags.map((t) => <span key={t} className={TAG_CLASS[t]}>{t}</span>)}</div>
-        {d.hasComparison && <span className="btn btn-primary" style={{ justifyContent: 'flex-start' }}>Compare {d.selfTransfer ? '' : 'other '}ways to get there →</span>}
+        {d.tags.length > 0 && <div className="tags">{d.tags.map((t) => <span key={t} className={TAG_CLASS[t]}>{t}</span>)}</div>}
+        <span className="deal-cta">{d.hasComparison ? 'Compare ways to get there' : 'See details'} <span aria-hidden>→</span></span>
       </div>
     </a>
   );
 }
 
-function Switch({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+function Switch({ on, onClick, children, hint }: { on: boolean; onClick: () => void; children: React.ReactNode; hint?: string }) {
   return (
     <button role="switch" aria-checked={on} className="switch" onClick={onClick}>
-      <span className="switch-track"><span className="switch-knob" /></span>{children}
+      <span className="switch-track"><span className="switch-knob" /></span>
+      <span className="switch-text"><span>{children}</span>{hint && <span className="switch-hint">{hint}</span>}</span>
     </button>
+  );
+}
+
+function Seg<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; short?: string }[]; onChange: (v: T) => void }) {
+  const id = `seg-${label.replace(/\W+/g, '-').toLowerCase()}`;
+  return (
+    <div className="fgroup">
+      <span className="filter-label" id={id}>{label}</span>
+      <div className="seg" role="radiogroup" aria-labelledby={id}>
+        {options.map((o) => (
+          <label key={String(o.id)} className="seg-opt"><input type="radio" name={id} checked={o.id === value} onChange={() => onChange(o.id)} />
+            {o.short ? <><span className="lbl-long">{o.label}</span><span className="lbl-short" aria-hidden>{o.short}</span></> : o.label}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** A fare seen in broad discovery that hasn't been checked in detail yet. */
+function FareSheet({ g, airports, onClose }: { g: GatewayEntry | null; airports: string[] | 'any'; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [state, setState] = useState<{ kind: 'idle' } | { kind: 'checking' } | { kind: 'error'; message: string }>({ kind: 'idle' });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (g && !el.open) { setState({ kind: 'idle' }); el.showModal(); }
+    if (!g && el.open) el.close();
+  }, [g]);
+
+  const check = async () => {
+    if (!g) return;
+    setState({ kind: 'checking' });
+    try {
+      const r = await api.checkFare(g.code, airports);
+      if (r.state === 'deal') { ref.current?.close(); location.hash = `#/deal/${r.dealId}`; }
+      else setState({ kind: 'error', message: r.message });
+    } catch (e) {
+      setState({ kind: 'error', message: (e as Error).message });
+    }
+  };
+
+  return (
+    <dialog ref={ref} className="sheet" aria-labelledby="sheet-title" onClose={onClose}
+      onClick={(e) => { if (e.target === ref.current && state.kind !== 'checking') ref.current.close(); }}>
+      {g && (
+        <div className="sheet-body">
+          <div className="sheet-top">
+            <span className="card-kicker">Spotted in our scan</span>
+            <button className="sheet-x" aria-label="Close" onClick={() => ref.current?.close()} disabled={state.kind === 'checking'}>×</button>
+          </div>
+          <h2 id="sheet-title" className="sheet-title">{g.city} <span>{g.code}</span></h2>
+          <p className="sheet-sub">From {g.from} · {tripLabel(g.tripType)} · {dateRange(g.departDate, g.returnDate)}</p>
+          <div className="price-row">
+            <span className="price">{brl(g.price)}</span>
+            <span className="typical">usually <s>{brl(g.baseline)}</s></span>
+          </div>
+          <span className="badge" style={{ alignSelf: 'flex-start' }}>{Math.round(g.pctBelow * 100)}% below usual</span>
+          <p className="sheet-note">
+            This is the lowest fare our broad scan saw in the last 7 days. We haven't checked the full trip yet: exact times, baggage,
+            connections, or whether a separate-ticket route is cheaper.
+          </p>
+          {state.kind === 'error' && <div className="notice notice-error" role="alert">{state.message}</div>}
+          {g.dealId && g.dealPrice != null && (
+            <div className="sheet-deal">
+              <strong>We've already checked a trip to {g.city}: {brl(g.dealPrice)} in total.</strong>
+              <span>That price includes baggage and any transfers, and may be for different dates or a different airport.</span>
+            </div>
+          )}
+          <div className="sheet-actions">
+            {g.dealId
+              ? <a className="btn btn-primary" href={`#/deal/${g.dealId}`} onClick={() => ref.current?.close()}>See the checked trip</a>
+              : (
+                <button className="btn btn-primary" onClick={check} disabled={state.kind === 'checking'} aria-busy={state.kind === 'checking'}>
+                  {state.kind === 'checking' ? 'Checking live prices…' : 'Check full price & options'}
+                </button>
+              )}
+            <a className="btn btn-secondary" href={flightsSearch(g.from, g.code, g.departDate, g.returnDate)} target="_blank" rel="noreferrer">
+              Open in Google Flights ↗
+            </a>
+          </div>
+          {!g.dealId && <span className="small">{state.kind === 'checking' ? 'This can take up to a minute.' : 'Checking uses a few searches from this month’s budget.'}</span>}
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+function Gateways({ feed, onOpen }: { feed: Feed; onOpen: (g: GatewayEntry) => void }) {
+  return (
+    <section className="strip" aria-labelledby="strip-title">
+      <div className="strip-head">
+        <h3 id="strip-title">Cheapest way into Europe right now</h3>
+        <span>Lowest fare seen per entry airport in the last 7 days. Pick one to see it.</span>
+      </div>
+      <ol className="strip-grid">
+        {feed.gateways.map((g, i) => {
+          const inner = (
+            <>
+              <span className="gw-rank">0{i + 1}{g.monitored === 'unmonitored' ? ' · new' : ''}</span>
+              <span className="gw-code">{g.code}</span>
+              <span className="gw-city">{g.city} · from {g.from}</span>
+              <span className="gw-price">{brl(g.price)}</span>
+              <span className="gw-delta">{Math.round(g.pctBelow * 100)}% below usual · {dateRange(g.departDate, g.returnDate).replace(/ \d{4}$/, '')}</span>
+              <span className="gw-cta">See this fare <span aria-hidden>→</span></span>
+            </>
+          );
+          return (
+            <li key={g.code}>
+              <button className="gw" onClick={() => onOpen(g)} aria-haspopup="dialog"
+                aria-label={`${g.city}, ${brl(g.price)} from ${g.from}, ${Math.round(g.pctBelow * 100)}% below usual. See this fare`}>{inner}</button>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }
 
 export function FeedScreen() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [q, setQ] = useState<FeedQuery | null>(null);
+  const [mine, setMine] = useState<string[]>([]);
   const [feed, setFeed] = useState<Feed | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState(() => matchMedia('(min-width: 861px)').matches);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [editAirports, setEditAirports] = useState(false);
+  const [sheet, setSheet] = useState<GatewayEntry | null>(null);
   const [retrying, setRetrying] = useState(false);
   const seq = useRef(0);
 
@@ -60,7 +191,10 @@ export function FeedScreen() {
     Promise.all([api.meta(), api.prefs()]).then(([m, p]) => {
       setMeta(m);
       const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as FeedQuery | null;
-      setQ(saved ?? { region: 'europe', airports: p.anyBrazilianAirport ? 'any' : p.homeAirports, window: p.windowMonths, trip: p.tripType, sep: p.includeSeparateTickets });
+      const initial = saved ?? { region: 'europe', airports: p.anyBrazilianAirport ? 'any' : p.homeAirports, window: p.windowMonths, trip: p.tripType, sep: p.includeSeparateTickets };
+      if (!TRIPS.some((t) => t.id === initial.trip)) initial.trip = 'round_trip';
+      setMine(initial.airports === 'any' ? (p.homeAirports.length ? p.homeAirports : ['GRU']) : initial.airports);
+      setQ(initial);
     }).catch((e) => setError(String(e.message ?? e)));
   }, []);
 
@@ -84,10 +218,17 @@ export function FeedScreen() {
   if (!meta || !q) return <Loading />;
 
   const set = (p: Partial<FeedQuery>) => setQ({ ...q, ...p });
-  const sel = q.airports === 'any' ? [] : q.airports;
-  const toggle = (code: string) => set({ airports: sel.includes(code) ? sel.filter((c) => c !== code) : [...sel, code] });
-  const summary = `${q.airports === 'any' ? 'Any Brazilian airport' : sel.join(', ') || 'No airports'} · ${winLabel(q.window)} · ${TRIPS.find((t) => t.id === q.trip)!.label}${q.sep ? ' · incl. separate tickets' : ''}`;
-  const scope = `${q.airports === 'any' ? 'Brazil' : sel.join(', ') || 'your airports'} → ${regionName} in the next ${winLabel(q.window)}`;
+  const any = q.airports === 'any';
+  const toggle = (code: string) => {
+    const next = mine.includes(code) ? mine.filter((c) => c !== code) : [...mine, code];
+    if (!next.length) return; // keep at least one airport; "Any" is the other option
+    setMine(next);
+    set({ airports: next });
+  };
+  const fromText = any ? 'Any Brazilian airport' : mine.join(', ');
+  const summary = `${fromText} · ${winLabel(q.window)} · ${TRIPS.find((t) => t.id === q.trip)!.label}`;
+  const scope = `${any ? 'Brazil' : mine.join(', ')} → ${regionName} in the next ${winLabel(q.window)}`;
+  const n = feed?.deals.length ?? 0;
 
   const retry = async () => {
     setRetrying(true);
@@ -98,7 +239,7 @@ export function FeedScreen() {
     <>
       <header className="feed-head">
         <h1>Deals from Brazil</h1>
-        <p>Fares well below typical, found for you. No destination or dates needed.</p>
+        <p>We scan fares from Brazilian airports and show the ones well below their usual price. No destination or dates needed.</p>
       </header>
       <div role="tablist" aria-label="Destination region" className="tabs">
         {meta.regions.map((r) => (
@@ -107,98 +248,86 @@ export function FeedScreen() {
       </div>
 
       <section className="filters" aria-label="Filters">
-        <div className="filters-row">
-          <h6>Filters</h6>
+        <button className="filters-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
           <span className="filter-summary">{summary}</span>
-          <button className="btn btn-ghost" style={{ marginLeft: 'auto' }} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide filters' : 'Edit'}</button>
-        </div>
-        {open && (
-          <div className="filters-body">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div className="filters-row">
-                <span className="filter-label" id="dep-label">Departure airports</span>
-                <span style={{ marginLeft: 'auto' }}><Switch on={q.airports === 'any'} onClick={() => set({ airports: q.airports === 'any' ? (sel.length ? sel : ['GRU']) : 'any' })}>Any Brazilian airport</Switch></span>
+          <span className="filters-toggle-cta">{filtersOpen ? 'Done' : 'Filters'}</span>
+        </button>
+        <div className="filters-body" data-open={filtersOpen}>
+          <div className="filters-controls">
+            <div className="fgroup">
+              <span className="filter-label" id="from-label">Departing from</span>
+              <div className="seg" role="radiogroup" aria-labelledby="from-label">
+                <label className="seg-opt"><input type="radio" name="from" checked={!any} onChange={() => set({ airports: mine })} />My airports</label>
+                <label className="seg-opt"><input type="radio" name="from" checked={any} onChange={() => set({ airports: 'any' })} />Any Brazilian airport</label>
               </div>
-              <div className="chips" role="group" aria-labelledby="dep-label" data-disabled={q.airports === 'any'}>
+              {!any && (
+                <button className="linkbtn" aria-expanded={editAirports} onClick={() => setEditAirports(!editAirports)}>
+                  {mine.join(', ')} · {editAirports ? 'done' : 'change'}
+                </button>
+              )}
+            </div>
+            <Seg label="When" value={q.window} options={meta.windows.map((w) => ({ id: w, label: winLabel(w), short: `${w} mo` }))} onChange={(w) => set({ window: w as WindowMonths })} />
+            <Seg label="Trip" value={q.trip} options={TRIPS} onChange={(t) => set({ trip: t })} />
+            <Switch on={q.sep} onClick={() => set({ sep: !q.sep })} hint="Often cheaper; you handle the connections">Include separate tickets</Switch>
+          </div>
+          {!any && editAirports && (
+            <div className="airport-picker">
+              <span className="filter-label" id="ap-label">Your airports. We'll show deals departing from these.</span>
+              <div className="chips" role="group" aria-labelledby="ap-label">
                 {meta.airports.map((a) => (
-                  <button key={a.code} className="chip" aria-pressed={q.airports !== 'any' && sel.includes(a.code)} title={a.city}
-                    onClick={() => (q.airports === 'any' ? set({ airports: [a.code] }) : toggle(a.code))}>{a.code}</button>
+                  <button key={a.code} className="chip" aria-pressed={mine.includes(a.code)} onClick={() => toggle(a.code)}>
+                    <strong>{a.code}</strong> <span className="chip-city">{a.city}</span>
+                  </button>
                 ))}
               </div>
             </div>
-            <div className="filters-controls">
-              <div className="field" style={{ display: 'flex', flexDirection: 'column' }}>
-                <label id="win-label">Travel window</label>
-                <div className="seg" role="radiogroup" aria-labelledby="win-label">
-                  {meta.windows.map((w) => (
-                    <label key={w} className="seg-opt"><input type="radio" name="win" checked={w === q.window} onChange={() => set({ window: w })} />{winLabel(w)}</label>
-                  ))}
-                </div>
-              </div>
-              <div className="field" style={{ display: 'flex', flexDirection: 'column' }}>
-                <label id="trip-label">Trip type</label>
-                <div className="seg" role="radiogroup" aria-labelledby="trip-label">
-                  {TRIPS.map((t) => (
-                    <label key={t.id} className="seg-opt"><input type="radio" name="trip" checked={t.id === q.trip} onChange={() => set({ trip: t.id })} />{t.label}</label>
-                  ))}
-                </div>
-              </div>
-              <span style={{ paddingBottom: 8 }}><Switch on={q.sep} onClick={() => set({ sep: !q.sep })}>Include separate-ticket itineraries</Switch></span>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </section>
 
-      {q.region === 'europe' && feed && feed.gateways.length > 0 && (
-        <section className="strip" aria-label="Cheapest way into Europe right now">
-          <div className="strip-head">
-            <h3>Cheapest way into Europe right now</h3>
-            <span>Last 7 days · lowest {feed.gateways.length ? 'fare' : ''} per entry airport · includes airports we don't usually watch</span>
-          </div>
-          <div className="strip-grid">
-            {feed.gateways.map((g, i) => (
-              <div className="gw" key={g.code}>
-                <span className="gw-rank">0{i + 1}{g.monitored === 'unmonitored' ? ' · new' : g.monitored === 'promoted' ? ' · promoted' : ''}</span>
-                <span className="gw-code">{g.code}</span>
-                <span className="gw-city">{g.city} · from {g.from}</span>
-                <span className="gw-price">{brl(g.price)}</span>
-                <span className="gw-delta">{g.deltaVsLastWeek == null ? `${Math.round(g.pctBelow * 100)}% below usual` : g.deltaVsLastWeek === 0 ? 'No change' : `${g.deltaVsLastWeek < 0 ? '−' : '+'}${brl(Math.abs(g.deltaVsLastWeek))} vs last week`}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      {q.region === 'europe' && feed && feed.gateways.length > 0 && <Gateways feed={feed} onOpen={setSheet} />}
+      <FareSheet g={sheet} airports={q.airports} onClose={() => setSheet(null)} />
 
-      <section className="deals" aria-live="polite" aria-busy={loading}>
+      <section className="deals" aria-live="polite" aria-busy={loading} aria-labelledby="deals-title">
         {!feed ? <Loading inline /> : (
           <>
             <div className="deals-meta">
-              <strong>{feed.deals.length ? `${feed.deals.length} deal${feed.deals.length > 1 ? 's' : ''} to ${regionName}` : 'No deals to show'}</strong>
-              <span>Updated {ago(feed.updatedAt)} · sorted by savings</span>
+              <h2 id="deals-title" className="deals-title">{n ? `${n} deal${n > 1 ? 's' : ''} to ${regionName}` : `Deals to ${regionName}`}</h2>
+              <span>{n > 1 ? 'Biggest saving first · ' : ''}updated {ago(feed.updatedAt)}</span>
             </div>
             {feed.notice && <div className="notice" role="status">{feed.notice}</div>}
-            {feed.deals.length > 0 && <div className="grid">{feed.deals.map((d) => <DealCardView key={d.id} d={d} pct />)}</div>}
-            {feed.deals.length === 0 && (feed.coverage.status === 'empty' || feed.coverage.status === 'error' || feed.coverage.status === 'unknown') && (
+            {n > 0 && (feed.more.anyAirport > 0 || feed.more.window12 > 0) && (
+              <div className="more" role="note">
+                <span>More deals are out there:</span>
+                {feed.more.anyAirport > 0 && <button className="chip chip-more" onClick={() => set({ airports: 'any' })}>+{feed.more.anyAirport} from other Brazilian airports</button>}
+                {feed.more.window12 > 0 && <button className="chip chip-more" onClick={() => set({ window: 12 as WindowMonths })}>+{feed.more.window12} up to 12 months ahead</button>}
+              </div>
+            )}
+            {n > 0 && <div className="grid">{feed.deals.map((d) => <DealCardView key={d.id} d={d} pct />)}</div>}
+            {n === 0 && (feed.coverage.status === 'empty' || feed.coverage.status === 'error' || feed.coverage.status === 'unknown') && (
               <div className="empty">
                 <span className="tag tag-neutral">{scope}</span>
                 <h3>We couldn't get results for this route right now</h3>
                 <p>Our current source didn't return fares for {scope}. This is usually a gap on our side, not a lack of flights. Fares almost certainly exist.</p>
                 <div className="row">
                   <button className="btn btn-primary" disabled={retrying || feed.coverage.alternativeProviders === 0} onClick={retry}>{retrying ? 'Trying another source…' : 'Try another source'}</button>
-                  {q.airports !== 'any' && <button className="btn btn-secondary" onClick={() => set({ airports: 'any' })}>Search from any Brazilian airport</button>}
+                  {!any && <button className="btn btn-secondary" onClick={() => set({ airports: 'any' })}>Search from any Brazilian airport</button>}
                 </div>
                 <span className="small">
                   {feed.coverage.lastChecked ? `Last checked ${clock(feed.coverage.lastChecked)} via ${feed.coverage.provider}` : 'Not checked yet'} · {feed.coverage.alternativeProviders} other source{feed.coverage.alternativeProviders === 1 ? '' : 's'} available
                 </span>
               </div>
             )}
-            {feed.deals.length === 0 && (feed.coverage.status === 'ok' || feed.coverage.status === 'partial') && (
+            {n === 0 && (feed.coverage.status === 'ok' || feed.coverage.status === 'partial') && (
               <div className="empty">
                 <h3>No deals match these filters right now</h3>
-                <p>We're getting fares for {scope}, but none are far enough below typical to show. Widen the window or airports, or check back after the next scan.</p>
+                <p>
+                  We're getting fares for {scope}, but none are far enough below their usual price to show.
+                  {feed.more.anyAirport + feed.more.window12 > 0 ? ' Wider filters have some:' : ' Widen the filters, or check back after the next scan.'}
+                </p>
                 <div className="row">
-                  {q.airports !== 'any' && <button className="btn btn-secondary" onClick={() => set({ airports: 'any' })}>Search from any Brazilian airport</button>}
-                  {q.window < 12 && <button className="btn btn-secondary" onClick={() => set({ window: 12 as WindowMonths })}>Look 12 months ahead</button>}
+                  {!any && <button className="btn btn-secondary" onClick={() => set({ airports: 'any' })}>{feed.more.anyAirport ? `Show ${feed.more.anyAirport} from any Brazilian airport` : 'Search from any Brazilian airport'}</button>}
+                  {q.window < 12 && <button className="btn btn-secondary" onClick={() => set({ window: 12 as WindowMonths })}>{feed.more.window12 ? `Show ${feed.more.window12} up to 12 months ahead` : 'Look 12 months ahead'}</button>}
                 </div>
               </div>
             )}

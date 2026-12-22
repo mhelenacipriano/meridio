@@ -68,6 +68,37 @@ export function dedupe(obs: ObservationRow[]): ObservationRow[] {
   return [...best.values()];
 }
 
+/**
+ * Build a Stage 2 candidate from an observation: baseline, % below it and
+ * score. Status starts as 'new'; callers decide promotion. `salt` keeps ids
+ * apart for candidates created outside a cycle (e.g. a user's check request).
+ */
+export function toCandidate(
+  cfg: Config,
+  store: Store,
+  o: ObservationRow,
+  prefs: UserPrefs,
+  monitored: Set<string>,
+  cycleStart: string,
+  now: string,
+  salt = '',
+): { c: CandidateRow; below: number; base: Baseline } {
+  const region = cfg.regions.find((r) => r.id === o.region)!;
+  const base = baselineFor(store, cfg, { dest: o.dest, origin: o.origin, region: o.region, windowMonths: o.windowMonths, tripType: o.tripType, providerTypical: o.typical }, cycleStart);
+  const below = pctBelow(o.price, base.value);
+  const unsolicited = isUnsolicited(o, prefs);
+  const score = below * CONFIDENCE[base.source] + cfg.funnel.regionPriorityWeight * region.priority + (unsolicited ? cfg.funnel.unsolicitedBonus : 0);
+  const id = createHash('sha256').update(`${o.dest}|${o.windowMonths}|${o.tripType}|${o.departDate}|${o.origins.join(',')}|${now}${salt}`).digest('hex').slice(0, 16);
+  const c: CandidateRow = {
+    id, createdAt: now, updatedAt: now, bucket: region.bucket, origin: o.origin, origins: o.origins, dest: o.dest, destName: o.destName,
+    country: o.country, region: o.region, windowMonths: o.windowMonths, tripType: o.tripType, departDate: o.departDate, returnDate: o.returnDate,
+    price: o.price, baseline: base.value, baselineSource: base.source, score, unsolicited,
+    unlistedGateway: o.region === 'europe' && !monitored.has(o.dest), provider: o.provider, stops: o.stops, durationMin: o.durationMin,
+    status: 'new', reason: null,
+  };
+  return { c, below, base };
+}
+
 export function runStage2(
   cfg: Config,
   store: Store,
@@ -86,26 +117,14 @@ export function runStage2(
   const direct = new Map(dedupe(observations.filter((o) => !(o as { via?: string }).via)).map((o) => [`${o.dest}|${o.windowMonths}|${o.tripType}`, o.price]));
 
   for (const o of dedupe(observations)) {
-    const region = cfg.regions.find((r) => r.id === o.region)!;
-    const base = baselineFor(store, cfg, { dest: o.dest, origin: o.origin, region: o.region, windowMonths: o.windowMonths, tripType: o.tripType, providerTypical: o.typical }, cycleStart);
-    const below = pctBelow(o.price, base.value);
-    const unsolicited = isUnsolicited(o, prefs);
-    const score = below * CONFIDENCE[base.source] + f.regionPriorityWeight * region.priority + (unsolicited ? f.unsolicitedBonus : 0);
-    const id = createHash('sha256').update(`${o.dest}|${o.windowMonths}|${o.tripType}|${o.departDate}|${o.origins.join(',')}|${now}`).digest('hex').slice(0, 16);
-    let status: CandidateRow['status'] = 'new';
-    let reason: string | null = null;
+    const { c, below, base } = toCandidate(cfg, store, o, prefs, monitored, cycleStart, now);
     const via = (o as { via?: string }).via;
-    if (via) comboSaving.set(id, 1 - o.price / (direct.get(`${o.dest}|${o.windowMonths}|${o.tripType}`) ?? o.price));
-    if (below < f.promoteMinPctBelow) { status = 'rejected'; reason = `${(below * 100).toFixed(0)}% below ${base.source} baseline; needs ${(f.promoteMinPctBelow * 100).toFixed(0)}%`; }
-    else if (prefs.maxPrice != null && o.price > prefs.maxPrice) { status = 'rejected'; reason = `above user max price ${prefs.maxPrice}`; }
-    else if (store.recentlyPromoted(o.dest, o.windowMonths, dedupeSince)) { status = 'rejected'; reason = `duplicate: already promoted within ${f.dedupeHours}h`; }
-    scored.push({
-      id, createdAt: now, updatedAt: now, bucket: region.bucket, origin: o.origin, origins: o.origins, dest: o.dest, destName: o.destName,
-      country: o.country, region: o.region, windowMonths: o.windowMonths, tripType: o.tripType, departDate: o.departDate, returnDate: o.returnDate,
-      price: o.price, baseline: base.value, baselineSource: base.source, score, unsolicited,
-      unlistedGateway: o.region === 'europe' && !monitored.has(o.dest), provider: o.provider, stops: o.stops, durationMin: o.durationMin, status,
-      reason: reason ?? (via ? `gateway combo via ${via} (estimated)` : null),
-    });
+    if (via) comboSaving.set(c.id, 1 - o.price / (direct.get(`${o.dest}|${o.windowMonths}|${o.tripType}`) ?? o.price));
+    if (below < f.promoteMinPctBelow) { c.status = 'rejected'; c.reason = `${(below * 100).toFixed(0)}% below ${base.source} baseline; needs ${(f.promoteMinPctBelow * 100).toFixed(0)}%`; }
+    else if (prefs.maxPrice != null && o.price > prefs.maxPrice) { c.status = 'rejected'; c.reason = `above user max price ${prefs.maxPrice}`; }
+    else if (store.recentlyPromoted(o.dest, o.windowMonths, dedupeSince)) { c.status = 'rejected'; c.reason = `duplicate: already promoted within ${f.dedupeHours}h`; }
+    if (!c.reason && via) c.reason = `gateway combo via ${via} (estimated)`;
+    scored.push(c);
   }
 
   const promoted: CandidateRow[] = [];

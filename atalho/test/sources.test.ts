@@ -166,3 +166,26 @@ describe('checking the full price of a fare', () => {
     expect(departure((other as { dealId: string }).dealId)).toBe('REC');
   });
 });
+
+describe('narrowing by trip length', () => {
+  it('filters the list, the cards and the full-price check by nights, without changing what is usual', async () => {
+    const { d, store, clock } = makeDiscovery();
+    const row = { observedAt: clock(), origin: 'REC', origins: ['REC'], dest: 'LIS', destName: 'Lisbon', country: 'PT', region: 'europe' as const, windowMonths: 3 as const,
+      tripType: 'round_trip' as const, departDate: '2027-01-20', typical: null, stops: 0, durationMin: 600, provider: 'serpapi', engine: 'explore' as const };
+    store.addObservations([{ ...row, returnDate: '2027-01-27', price: 3000 }, { ...row, returnDate: '2027-02-03', price: 4000 }]);
+    const at = (length?: { min?: number; max?: number }) => feed(d, { region: 'europe', airports: 'any', window: 12, trip: 'round_trip', separateTickets: true, length });
+    expect(at().fares.map((x) => x.price)).toEqual([3000, 4000]);
+    const long = at({ min: 10 });
+    expect(long.fares.map((x) => x.price)).toEqual([4000]);
+    expect(long.gateways.map((x) => x.price)).toEqual([4000]);
+    expect(long.fares[0].baseline).toBe(at().fares[1].baseline);
+    expect(at({ max: 7 }).fares.map((x) => x.price)).toEqual([3000]);
+    expect(at({ min: 20 }).fares).toEqual([]);
+
+    const res = await d.checkFare('LIS', 'any', undefined, undefined, { min: 10 });
+    expect(res.state).toBe('deal');
+    expect(store.candidate(store.deal((res as { dealId: string }).dealId)!.candidateId)!.returnDate).toBe('2027-02-03');
+    // That checked 14-night trip doesn't answer for a one-week search.
+    expect(at({ max: 7 }).gateways[0]).toMatchObject({ price: 3000, dealId: null });
+  });
+});

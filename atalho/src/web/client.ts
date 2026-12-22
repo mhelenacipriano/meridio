@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import type { TripLength } from '../shared/dates';
 import type { BookingResponse, CompareResponse, ComparisonOut, DealCard, FeedResponse, HealthResponse, RegionId, TripType, UserPrefs, WindowMonths } from '../shared/types';
 
 export type Feed = FeedResponse & { notice: string | null };
@@ -32,8 +33,9 @@ async function j<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export interface FeedQuery { region: RegionId; airports: string[] | 'any'; window: WindowMonths; trip: TripType; sep: boolean }
-const qs = (q: FeedQuery) => new URLSearchParams({ region: q.region, airports: q.airports === 'any' ? 'any' : q.airports.join(','), window: String(q.window), trip: q.trip, sep: q.sep ? '1' : '0' });
+export interface FeedQuery { region: RegionId; airports: string[] | 'any'; window: WindowMonths; trip: TripType; sep: boolean; nights?: TripLength }
+const lengthParams = (n?: TripLength) => ({ ...(n?.min ? { minNights: String(n.min) } : {}), ...(n?.max ? { maxNights: String(n.max) } : {}) });
+const qs = (q: FeedQuery) => new URLSearchParams({ region: q.region, airports: q.airports === 'any' ? 'any' : q.airports.join(','), window: String(q.window), trip: q.trip, sep: q.sep ? '1' : '0', ...lengthParams(q.nights) });
 
 export const api = {
   meta: () => fetch(apiUrl('/api/meta')).then(j<Meta>),
@@ -45,8 +47,8 @@ export const api = {
   recheck: (id: string) => fetch(apiUrl(`/api/deals/${id}/recheck`), { method: 'POST' }).then(j<Recheck>),
   booking: (id: string, kind: string) => fetch(apiUrl(`/api/deals/${id}/booking?strategy=${encodeURIComponent(kind)}`), { method: 'POST' }).then(j<BookingResponse>),
   /** `dates` asks for that exact trip rather than the cheapest one to the destination. */
-  checkFare: (code: string, airports: string[] | 'any', window: WindowMonths, dates?: { departDate: string; returnDate: string | null }) =>
-    fetch(apiUrl(`/api/gateways/${code}/check?airports=${airports === 'any' ? 'any' : airports.join(',')}&window=${window}${dates ? `&depart=${dates.departDate}${dates.returnDate ? `&return=${dates.returnDate}` : ''}` : ''}`), { method: 'POST' })
+  checkFare: (code: string, airports: string[] | 'any', window: WindowMonths, dates?: { departDate: string; returnDate: string | null }, nights?: TripLength) =>
+    fetch(apiUrl(`/api/gateways/${code}/check?airports=${airports === 'any' ? 'any' : airports.join(',')}&window=${window}${dates ? `&depart=${dates.departDate}${dates.returnDate ? `&return=${dates.returnDate}` : ''}` : ''}&${new URLSearchParams(lengthParams(nights))}`), { method: 'POST' })
       .then(j<{ state: 'deal'; dealId: string; credits: number } | { state: 'unavailable'; message: string }>),
   compare: (t: { from: string; to: string; departDate: string; returnDate: string }) =>
     fetch(apiUrl(`/api/compare?from=${t.from}&to=${t.to}&depart=${t.departDate}&return=${t.returnDate}`), { method: 'POST' }).then(j<CompareResponse>),

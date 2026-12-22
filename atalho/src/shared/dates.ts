@@ -16,3 +16,15 @@ export function dateRange(a: string, b?: string | null): string {
 export function addDays(iso: string, days: number): string {
   return new Date(Date.parse(iso + 'T00:00:00Z') + days * 864e5).toISOString().slice(0, 10);
 }
+
+/** A range of trip lengths in nights; either end may be open. */
+export interface TripLength { min?: number; max?: number }
+
+/** Whether a round trip is the wanted length. One-way fares have no length, so they always pass. */
+export function lasts(t: { departDate: string; returnDate?: string | null }, length: TripLength | undefined): boolean {
+  if (!length || !t.returnDate) return true;
+  const n = nightsBetween(t.departDate, t.returnDate);
+  return n >= (length.min ?? 0) && n <= (length.max ?? Infinity);
+}
+
+export const nightsBetween = (depart: string, ret: string) => Math.round((Date.parse(ret) - Date.parse(depart)) / 864e5);

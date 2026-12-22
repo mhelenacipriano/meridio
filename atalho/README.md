@@ -1,6 +1,6 @@
-# Atalho: international flight discovery
+# Meridio: international flight discovery
 
-Atalho finds exceptional international fares from Brazil without the user choosing a
+Meridio finds exceptional international fares from Brazil without the user choosing a
 destination or dates. Brazil → Europe comes first. It is built to find as many
 exceptional deals as possible per API credit.
 

@@ -3,6 +3,7 @@ import { dateRange, type TripLength } from '../../shared/dates';
 import type { DealCard, DealTag, GatewayEntry, RegionId, TripType, WindowMonths } from '../../shared/types';
 import { api, type Feed, type FeedQuery, type Meta } from '../client';
 import { AirportPicker } from '../AirportPicker';
+import { FlightArt } from '../components/FlightArt';
 import { FareList } from '../FareList';
 import { flightOrigins, isDeal } from '../fares';
 import { ago, brl, clock, dur, flightsLink } from '../format';
@@ -54,30 +55,15 @@ function Switch({ on, onClick, children, hint }: { on: boolean; onClick: () => v
   );
 }
 
-const NIGHTS = [3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 21, 30];
-
-/** "Between N and M nights", either end open. Picking one end past the other drags the other along. */
-function TripLengthPicker({ value, onChange }: { value: TripLength; onChange: (v: TripLength) => void }) {
-  const pick = (end: 'min' | 'max', n: number | undefined) => {
-    const next = { ...value, [end]: n };
-    if (next.min && next.max && next.min > next.max) next[end === 'min' ? 'max' : 'min'] = n;
-    onChange(next);
-  };
-  const select = (end: 'min' | 'max', label: string) => (
-    <select aria-label={label} value={value[end] ?? ''} onChange={(e) => pick(end, Number(e.target.value) || undefined)}>
-      <option value="">Any</option>
-      {NIGHTS.map((n) => <option key={n} value={n}>{n}</option>)}
-    </select>
-  );
-  return (
-    <div className="fgroup">
-      <span className="filter-label" id="length-label">Trip length</span>
-      <div className="length" role="group" aria-labelledby="length-label">
-        {select('min', 'Fewest nights')}<span>to</span>{select('max', 'Most nights')}<span>nights</span>
-      </div>
-    </div>
-  );
-}
+/** Trip lengths to choose from, in nights. */
+const LENGTHS: { id: string; label: string; nights: TripLength }[] = [
+  { id: 'any', label: 'Any', nights: {} },
+  { id: 'short', label: 'Up to 6', nights: { max: 6 } },
+  { id: 'week', label: '7–10', nights: { min: 7, max: 10 } },
+  { id: 'fortnight', label: '11–15', nights: { min: 11, max: 15 } },
+  { id: 'long', label: '16+', nights: { min: 16 } },
+];
+const lengthId = (n?: TripLength) => LENGTHS.find((l) => l.nights.min === n?.min && l.nights.max === n?.max)?.id ?? 'any';
 
 function Seg<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; short?: string }[]; onChange: (v: T) => void }) {
   const id = `seg-${label.replace(/\W+/g, '-').toLowerCase()}`;
@@ -250,7 +236,7 @@ export function FeedScreen() {
   }, [q]);
 
   const regionName = useMemo(() => meta?.regions.find((r) => r.id === q?.region)?.name ?? '', [meta, q]);
-  if (error && !feed) return <div className="deals"><div className="empty"><h3>Can't reach Atalho right now</h3><p>{error}</p></div></div>;
+  if (error && !feed) return <div className="deals"><div className="empty"><h3>Can't reach Meridio right now</h3><p>{error}</p></div></div>;
   if (!meta || !q) return <Loading />;
 
   const set = (p: Partial<FeedQuery>) => setQ({ ...q, ...p });
@@ -280,8 +266,12 @@ export function FeedScreen() {
   return (
     <>
       <header className="feed-head">
-        <h1>Deals from Brazil</h1>
-        <p>We scan fares from Brazilian airports and show the ones well below their usual price. No destination or dates needed.</p>
+        <div className="feed-intro">
+          <h1>Deals from Brazil</h1>
+          <p>We scan fares from Brazilian airports and show the ones well below their usual price. No destination or dates needed.</p>
+        </div>
+        {/* The loading state below draws the same scene, so only one at a time. */}
+        {feed && <FlightArt className="feed-art" />}
       </header>
       <div role="tablist" aria-label="Destination region" className="tabs">
         {meta.regions.map((r) => (
@@ -296,24 +286,28 @@ export function FeedScreen() {
         </button>
         <div className="filters-body" data-open={filtersOpen}>
           <div className="filters-controls">
-            <div className="fgroup">
-              <span className="filter-label" id="from-label">Departing from</span>
-              <div className="from-row">
-                <div className="seg" role="radiogroup" aria-labelledby="from-label">
-                  <label className="seg-opt"><input type="radio" name="from" checked={!any} onChange={() => set({ airports: mine })} />My airports</label>
-                  <label className="seg-opt"><input type="radio" name="from" checked={any} onChange={() => set({ airports: 'any' })} />Any Brazilian airport</label>
-                </div>
-                {!any && <AirportPicker airports={meta.airports} selected={mine} onToggle={toggle} />}
-              </div>
-            </div>
-            <Seg label="When" value={q.window} options={meta.windows.map((w) => ({ id: w, label: winLabel(w), short: `${w} mo` }))} onChange={(w) => set({ window: w as WindowMonths })} />
-            {meta.tripType === 'one_way' ? (
+            <div className="filters-row">
               <div className="fgroup">
-                <span className="filter-label">Trip</span>
-                <span className="filter-fixed">{tripName}</span>
+                <span className="filter-label" id="from-label">Departing from</span>
+                <div className="from-row">
+                  <div className="seg" role="radiogroup" aria-labelledby="from-label">
+                    <label className="seg-opt"><input type="radio" name="from" checked={!any} onChange={() => set({ airports: mine })} />My airports</label>
+                    <label className="seg-opt"><input type="radio" name="from" checked={any} onChange={() => set({ airports: 'any' })} />Any Brazilian airport</label>
+                  </div>
+                  {!any && <AirportPicker airports={meta.airports} selected={mine} onToggle={toggle} />}
+                </div>
               </div>
-            ) : <TripLengthPicker value={q.nights ?? {}} onChange={(nights) => set({ nights })} />}
-            <Switch on={q.sep} onClick={() => set({ sep: !q.sep })} hint="Often cheaper; you handle the connections">Include separate tickets</Switch>
+              <Seg label="When" value={q.window} options={meta.windows.map((w) => ({ id: w, label: winLabel(w), short: `${w} mo` }))} onChange={(w) => set({ window: w as WindowMonths })} />
+            </div>
+            <div className="filters-row">
+              {meta.tripType === 'one_way' ? (
+                <div className="fgroup">
+                  <span className="filter-label">Trip</span>
+                  <span className="filter-fixed">{tripName}</span>
+                </div>
+              ) : <Seg label="Nights away" value={lengthId(q.nights)} options={LENGTHS} onChange={(id) => set({ nights: LENGTHS.find((l) => l.id === id)!.nights })} />}
+              <Switch on={q.sep} onClick={() => set({ sep: !q.sep })} hint="Often cheaper; you handle the connections">Include separate tickets</Switch>
+            </div>
           </div>
         </div>
       </section>
@@ -328,6 +322,8 @@ export function FeedScreen() {
       <section className="deals" aria-live="polite" aria-busy={loading} aria-labelledby="deals-title">
         {!feed ? <Loading inline /> : (
           <>
+            {/* The last answer stays on screen while the next one loads. */}
+            {loading && <div className="progress" role="progressbar" aria-label="Loading"><div /></div>}
             <div className="deals-meta">
               <h2 id="deals-title" className="deals-title">{q.region === 'brazil_domestic' ? 'All domestic fares' : `All fares to ${regionName}`}</h2>
               <span>{n ? `${places} destination${places > 1 ? 's' : ''} · ${n} fare${n > 1 ? 's' : ''} · ${deals ? `${deals} deal${deals > 1 ? 's' : ''}` : 'none is a deal right now'} · ` : ''}updated {ago(feed.updatedAt)}</span>
@@ -368,14 +364,9 @@ export function FeedScreen() {
 
 export function Loading({ inline }: { inline?: boolean }) {
   return (
-    <div className={inline ? '' : 'deals'} style={{ display: 'flex', flexDirection: 'column', gap: 14 }} aria-busy="true">
-      <h3 style={{ margin: 0 }}>Loading deals…</h3>
-      <div className="progress"><div style={{ width: '40%' }} /></div>
-      <div className="grid">
-        {[1, 2, 3, 4].map((k) => (
-          <div className="sk" key={k}><div className="sk-img" /><div className="sk-lines"><div style={{ height: 14, width: '60%' }} /><div style={{ height: 24, width: '45%', background: 'var(--color-neutral-300)' }} /><div style={{ height: 10, width: '80%' }} /></div></div>
-        ))}
-      </div>
+    <div className={inline ? 'loading' : 'deals loading'} role="status">
+      <FlightArt className="loading-art" />
+      <h3>Loading deals…</h3>
     </div>
   );
 }

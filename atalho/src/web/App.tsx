@@ -29,13 +29,13 @@ export function App() {
   return (
     <div className="page">
       <nav className="nav topnav" aria-label="Main">
-        <a className="nav-brand brand" href="#/" style={{ textDecoration: 'none', color: 'inherit' }}><span className="brand-mark" aria-hidden />Atalho{internal && <span className="tag tag-neutral">Internal</span>}</a>
+        <a className="nav-brand brand" href="#/" style={{ textDecoration: 'none', color: 'inherit' }}><span className="brand-mark" aria-hidden />Meridio{internal && <span className="tag tag-neutral">Internal</span>}</a>
         <a href="#/" aria-current={cur('feed')}>Deals</a>
         <a href="#/saved" aria-current={cur('saved')}>Saved</a>
         <a href="#/alerts" aria-current={cur('alerts')}>Alerts</a>
       </nav>
       <nav className="mnav" aria-label="Main">
-        <a className="mnav-brand" href="#/"><span className="brand-mark" aria-hidden />Atalho</a>
+        <a className="mnav-brand" href="#/"><span className="brand-mark" aria-hidden />Meridio</a>
         <a href="#/" aria-current={cur('feed')}>Deals</a>
         <a href="#/saved" aria-current={cur('saved')}>Saved</a>
         <a href="#/alerts" aria-current={cur('alerts')}>Alerts</a>
@@ -48,7 +48,7 @@ export function App() {
         {route.name === 'saved' && <Saved />}
       </main>
       <footer className="foot">
-        <span>Atalho finds fares well below their usual price. Prices can change until you book.</span>
+        <span>Meridio finds fares well below their usual price. Prices can change until you book.</span>
         <a href="#/health" aria-current={cur('health')}>Discovery status</a>
       </footer>
     </div>

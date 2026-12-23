@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { dateRange, nightsBetween, type TripLength } from '../../shared/dates';
+import { nightsBetween, type TripLength } from '../../shared/dates';
 import type { GatewayEntry, RegionId, TripType, WindowMonths } from '../../shared/types';
 import { api, type Feed, type FeedQuery, type Meta } from '../client';
 import { AirportPicker } from '../AirportPicker';
 import { FareList } from '../FareList';
 import { flightOrigins, isDeal, usualOf, type Usual } from '../fares';
 import { ago, brl, clock, flightsLink } from '../format';
+import { city, count, range, t, tx } from '../i18n';
 import { Saving, Was } from '../ui';
 
-const winLabel = (w: number) => `${w} month${w > 1 ? 's' : ''}`;
+const winLabel = (w: number) => count(w, '{n} month', '{n} months');
+const period = (w: number) => count(w, 'in the next month', 'in the next {n} months');
 const KEY = 'atalho.filters.v2';
 const tripLabel = (t: TripType) => (t === 'one_way' ? 'one-way' : 'round-trip');
 
@@ -67,10 +69,10 @@ function FareSheet({ g, usual, red, airports, window: months, nights, onClose }:
         <div className="sheet-body">
           <div className="sheet-top">
             <div>
-              <h2 id="sheet-title" className="sheet-title">{g.city}</h2>
-              <p className="sheet-sub">{g.code} · from {g.from ?? g.origins.join(' or ')}</p>
+              <h2 id="sheet-title" className="sheet-title">{city(g.city)}</h2>
+              <p className="sheet-sub">{g.code} · {t('from {x}', { x: g.from ?? g.origins.join(t(' or ')) })}</p>
             </div>
-            <button className="sheet-x" aria-label="Close" onClick={() => ref.current?.close()} disabled={state.kind === 'checking'}>×</button>
+            <button className="sheet-x" aria-label={t('Close')} onClick={() => ref.current?.close()} disabled={state.kind === 'checking'}>×</button>
           </div>
           <div className="sheet-price">
             <Was price={g.price} baseline={g.baseline} usual={usual} />
@@ -78,38 +80,37 @@ function FareSheet({ g, usual, red, airports, window: months, nights, onClose }:
             <Saving price={g.price} baseline={g.baseline} usual={usual} red={red} />
           </div>
           <dl className="sheet-facts">
-            <div><dt>Dates</dt><dd>{dateRange(g.departDate, g.returnDate)}</dd></div>
-            {g.returnDate && <div><dt>Nights</dt><dd>{nightsBetween(g.departDate, g.returnDate)}</dd></div>}
-            <div><dt>Trip</dt><dd>{g.tripType === 'one_way' ? 'One way' : 'Round trip'}</dd></div>
+            <div><dt>{t('Dates')}</dt><dd>{range(g.departDate, g.returnDate)}</dd></div>
+            {g.returnDate && <div><dt>{t('Nights')}</dt><dd>{nightsBetween(g.departDate, g.returnDate)}</dd></div>}
+            <div><dt>{t('Trip')}</dt><dd>{t(g.tripType === 'one_way' ? 'One way' : 'Round trip')}</dd></div>
           </dl>
-          {!g.from && <p className="sheet-note">Our scan asked about {g.origins.join(', ')} together and wasn't told which one this fare leaves from. Checking the full price finds out.</p>}
-          {g.cached && <p className="sheet-note">This price comes from searches people made on Aviasales in the last couple of days. Confirm it before counting on it. {g.link && <a href={g.link} target="_blank" rel="noreferrer">Open on Aviasales ↗</a>}</p>}
+          {!g.from && <p className="sheet-note">{t("Our scan asked about {x} together and wasn't told which one this fare leaves from. Checking the full price finds out.", { x: g.origins.join(', ') })}</p>}
+          {g.cached && <p className="sheet-note">{t('This price comes from searches people made on Aviasales in the last couple of days. Confirm it before counting on it.')} {g.link && <a href={g.link} target="_blank" rel="noreferrer">{t('Open on Aviasales')} ↗</a>}</p>}
           <p className="sheet-note">
-            This is the lowest fare our broad scan saw in the last 7 days. We haven't checked the full trip yet: exact times,
-            connections, or whether a separate-ticket route is cheaper.
+            {t("This is the lowest fare our broad scan saw in the last 7 days. We haven't checked the full trip yet: exact times, connections, or whether a separate-ticket route is cheaper.")}
           </p>
-          {state.kind === 'error' && <div className="notice notice-error" role="alert">{state.message}</div>}
+          {state.kind === 'error' && <div className="notice notice-error" role="alert">{tx(state.message)}</div>}
           {g.dealId && g.dealPrice != null && (
             <div className="sheet-checked">
-              <strong>We've already checked a trip to {g.city}: {brl(g.dealPrice)} in total.</strong>
-              <span>That price includes any transfers but no bags, and may be for different dates or a different airport.</span>
+              <strong>{t("We've already checked a trip to {city}: {price} in total.", { city: city(g.city), price: brl(g.dealPrice) })}</strong>
+              <span>{t('That price includes any transfers but no bags, and may be for different dates or a different airport.')}</span>
             </div>
           )}
           <div className="sheet-actions">
             {g.dealId
-              ? <a className="btn btn-primary" href={`#/deal/${g.dealId}`} onClick={() => ref.current?.close()}>See the checked trip</a>
+              ? <a className="btn btn-primary" href={`#/deal/${g.dealId}`} onClick={() => ref.current?.close()}>{t('See the checked trip')}</a>
               : (
                 <button className="btn btn-primary" onClick={check} disabled={state.kind === 'checking'} aria-busy={state.kind === 'checking'}>
-                  {state.kind === 'checking' ? 'Checking live prices…' : 'Check full price & options'}
+                  {t(state.kind === 'checking' ? 'Checking live prices…' : 'Check full price & options')}
                 </button>
               )}
             {flightOrigins(g, airports).map((from) => (
               <a key={from} className="btn btn-secondary" href={flightsLink({ from, to: g.code, departDate: g.departDate, returnDate: g.returnDate })} target="_blank" rel="noreferrer">
-                {g.from ? 'Open in Google Flights' : `Google Flights from ${from}`} ↗
+                {g.from ? t('Open in Google Flights') : t('Google Flights from {x}', { x: from })} ↗
               </a>
             ))}
           </div>
-          {!g.dealId && <span className="small">{state.kind === 'checking' ? 'This can take up to a minute.' : 'Checking uses a few searches from this month’s budget.'}</span>}
+          {!g.dealId && <span className="small">{t(state.kind === 'checking' ? 'This can take up to a minute.' : 'Checking uses a few searches from this month’s budget.')}</span>}
         </div>
       )}
     </dialog>
@@ -118,22 +119,22 @@ function FareSheet({ g, usual, red, airports, window: months, nights, onClose }:
 
 interface Ranked { g: GatewayEntry; usual: Usual; red: boolean }
 
-const tripNote = (g: GatewayEntry) => [dateRange(g.departDate, g.returnDate).replace(/ \d{4}$/, ''), g.cached ? 'to confirm' : null].filter(Boolean).join(' · ');
+const tripNote = (g: GatewayEntry) => [range(g.departDate, g.returnDate).replace(/ \d{4}$/, ''), g.cached ? t('to confirm') : null].filter(Boolean).join(' · ');
 
 function Cheapest({ list, title, newAirports, when, dealPct, onOpen, onWiden }: { list: Ranked[]; title: string; newAirports: boolean; when: string; dealPct: number; onOpen: (g: GatewayEntry) => void; onWiden: (() => void) | null }) {
-  const isNew = (g: GatewayEntry) => (newAirports && g.monitored === 'unmonitored' ? ' · new' : '');
+  const isNew = (g: GatewayEntry) => (newAirports && g.monitored === 'unmonitored' ? ` · ${t('new')}` : '');
   const from = (g: GatewayEntry) => g.from ?? g.origins.join('/');
-  const label = ({ g, usual }: Ranked) => `${g.city}, ${brl(g.price)} from ${g.from ?? g.origins.join(' or ')}, ${usual === 'own' ? 'usually' : 'average'} ${brl(g.baseline)}. See this fare`;
+  const label = ({ g, usual }: Ranked) => `${city(g.city)}, ${brl(g.price)} ${t('from {x}', { x: g.from ?? g.origins.join(t(' or ')) })}, ${t(usual === 'own' ? 'usually' : 'average')} ${brl(g.baseline)}. ${t('See this fare')}`;
   return (
     <section className="cheapest" aria-labelledby="cheapest-title">
       <div className="cheapest-head">
         <h2 id="cheapest-title">{title}</h2>
-        <p className="cheapest-note">Cheapest seen for departures in the next {when}. Not all are deals: a deal is at least {dealPct}% below usual.</p>
+        <p className="cheapest-note">{t('Cheapest seen for departures {when}. Not all are deals: a deal is at least {pct}% below usual.', { when, pct: dealPct })}</p>
       </div>
       {!list.length && (
         <div className="quiet">
-          <p>No fares seen yet for departures in the next {when}.</p>
-          {onWiden && <button className="btn btn-secondary" onClick={onWiden}>Look 12 months ahead</button>}
+          <p>{t('No fares seen yet for departures {when}.', { when })}</p>
+          {onWiden && <button className="btn btn-secondary" onClick={onWiden}>{t('Look 12 months ahead')}</button>}
         </div>
       )}
       <ol className="strip">
@@ -142,11 +143,11 @@ function Cheapest({ list, title, newAirports, when, dealPct, onOpen, onWiden }: 
             <button onClick={() => onOpen(g)} aria-haspopup="dialog" aria-label={label({ g, usual, red })}>
               <span className="strip-rank">{String(i + 1).padStart(2, '0')}{isNew(g)}</span>
               <span className="strip-code">{g.code}</span>
-              <span className="strip-city">{g.city} · from {from(g)}</span>
+              <span className="strip-city">{city(g.city)} · {t('from {x}', { x: from(g) })}</span>
               <span className="strip-price"><Was price={g.price} baseline={g.baseline} usual={usual} /><span className="price">{brl(g.price)}</span></span>
               <Saving price={g.price} baseline={g.baseline} usual={usual} red={red} />
               <span className="strip-city">{tripNote(g)}</span>
-              <span className="strip-cta">See this fare <span aria-hidden>→</span></span>
+              <span className="strip-cta">{t('See this fare')} <span aria-hidden>→</span></span>
             </button>
           </li>
         ))}
@@ -193,8 +194,9 @@ export function FeedScreen() {
     return () => clearTimeout(t);
   }, [q]);
 
-  const regionName = useMemo(() => meta?.regions.find((r) => r.id === q?.region)?.name ?? '', [meta, q]);
-  if (error && !feed) return <div className="section"><div className="quiet"><h2>Can't reach Meridio right now</h2><p>{error}</p></div></div>;
+  const rawRegion = useMemo(() => meta?.regions.find((r) => r.id === q?.region)?.name ?? '', [meta, q]);
+  const regionName = t(rawRegion);
+  if (error && !feed) return <div className="section"><div className="quiet"><h2>{t("Can't reach Meridio right now")}</h2><p>{tx(error)}</p></div></div>;
   if (!meta || !q) return <Loading />;
   const current = !!feed && feed.region === q.region;
 
@@ -206,18 +208,18 @@ export function FeedScreen() {
     setMine(next);
     set({ airports: next });
   };
-  const fromText = any ? 'Any Brazilian airport' : mine.join(', ');
-  const tripName = meta.tripType === 'one_way' ? 'One-way' : 'Round-trip';
-  const lengthText = q.nights?.min && q.nights.max ? (q.nights.min === q.nights.max ? `${q.nights.min} nights` : `${q.nights.min}–${q.nights.max} nights`)
-    : q.nights?.min ? `${q.nights.min}+ nights` : q.nights?.max ? `up to ${q.nights.max} nights` : null;
+  const fromText = any ? t('Any Brazilian airport') : mine.join(', ');
+  const tripName = t(meta.tripType === 'one_way' ? 'One-way' : 'Round-trip');
+  const lengthText = q.nights?.min && q.nights.max ? t('{n} nights', { n: q.nights.min === q.nights.max ? q.nights.min : `${q.nights.min}–${q.nights.max}` })
+    : q.nights?.min ? t('{n} nights', { n: `${q.nights.min}+` }) : q.nights?.max ? t('up to {n} nights', { n: q.nights.max }) : null;
   const summary = `${fromText} · ${winLabel(q.window)} · ${tripName}${lengthText ? ` · ${lengthText}` : ''}`;
-  const scope = `${any ? 'Brazil' : mine.join(', ')} → ${regionName} in the next ${winLabel(q.window)}`;
+  const scope = `${any ? t('Brazil') : mine.join(', ')} → ${regionName} ${period(q.window)}`;
   const n = feed?.fares.length ?? 0;
   const dealPct = Math.round(meta.minPctBelow * 100);
   const places = new Set(feed?.fares.map((f) => f.code)).size;
   const deals = feed?.fares.filter((f) => isDeal(f, meta.minPctBelow)).length ?? 0;
 
-  const title = q.region === 'brazil_domestic' ? 'Brazil' : regionName;
+  const title = q.region === 'brazil_domestic' ? t('Brazil') : regionName;
   // A gateway shares its destination's usual price with the fares below, which say where that figure comes from.
   const rank = (g: GatewayEntry): Ranked => ({
     g, red: g.pctBelow >= meta.minPctBelow,
@@ -236,82 +238,82 @@ export function FeedScreen() {
         <div>
           <h1>{title}</h1>
           <p>{[
-            'From Brazil',
-            current && n ? `${places} destination${places > 1 ? 's' : ''}` : null,
-            current && n ? (deals ? `${deals} deal${deals > 1 ? 's' : ''}` : 'no deal right now') : null,
-            current && feed ? `updated ${ago(feed.updatedAt)}` : null,
+            t('From Brazil'),
+            current && n ? count(places, '{n} destination', '{n} destinations') : null,
+            current && n ? (deals ? count(deals, '{n} deal', '{n} deals') : t('no deal right now')) : null,
+            current && feed ? t('updated {x}', { x: ago(feed.updatedAt) }) : null,
           ].filter(Boolean).join(' · ')}</p>
         </div>
-        <div role="tablist" aria-label="Destination region" className="tabs">
+        <div role="tablist" aria-label={t('Destination region')} className="tabs">
           {meta.regions.map((r) => (
-            <button key={r.id} role="tab" aria-selected={r.id === q.region} className="tab" onClick={() => set({ region: r.id as RegionId })}>{r.name}</button>
+            <button key={r.id} role="tab" aria-selected={r.id === q.region} className="tab" onClick={() => set({ region: r.id as RegionId })}>{t(r.name)}</button>
           ))}
         </div>
       </header>
 
-      <section className="filters" aria-label="Filters">
+      <section className="filters" aria-label={t('Filters')}>
         <button className="filters-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
           <span className="filter-summary">{summary}</span>
-          <span className="filters-toggle-cta">{filtersOpen ? 'Done' : 'Filters'}</span>
+          <span className="filters-toggle-cta">{t(filtersOpen ? 'Done' : 'Filters')}</span>
         </button>
         <div className="filters-body" data-open={filtersOpen}>
           <div className="fgroup">
-            <span className="filter-label" id="from-label">Departing from</span>
+            <span className="filter-label" id="from-label">{t('Departing from')}</span>
             <AirportPicker airports={meta.airports} selected={mine} any={any} labelledBy="from-label"
               onMine={() => set({ airports: mine })} onAny={() => set({ airports: 'any' })} onToggle={toggle} />
           </div>
-          <Seg label="Leaving within (months)" value={q.window} options={meta.windows.map((w) => ({ id: w, label: String(w), name: winLabel(w) }))} onChange={(w) => set({ window: w as WindowMonths })} />
+          <Seg label={t('Leaving within (months)')} value={q.window} options={meta.windows.map((w) => ({ id: w, label: String(w), name: winLabel(w) }))} onChange={(w) => set({ window: w as WindowMonths })} />
           {meta.tripType === 'one_way' ? (
             <div className="fgroup">
-              <span className="filter-label">Trip</span>
+              <span className="filter-label">{t('Trip')}</span>
               <span className="filter-fixed">{tripName}</span>
             </div>
-          ) : <Seg label="Nights away" value={lengthId(q.nights)} options={LENGTHS} onChange={(id) => set({ nights: LENGTHS.find((l) => l.id === id)!.nights })} />}
-          <Seg label="Separate tickets" value={q.sep ? 'yes' : 'no'} options={[{ id: 'yes', label: 'Included' }, { id: 'no', label: 'No' }]}
-            onChange={(v) => set({ sep: v === 'yes' })} hint="Often cheaper; you handle the connections" />
+          ) : <Seg label={t('Nights away')} value={lengthId(q.nights)} options={LENGTHS.map((l) => ({ ...l, label: t(l.label) }))} onChange={(id) => set({ nights: LENGTHS.find((l) => l.id === id)!.nights })} />}
+          <Seg label={t('Separate tickets')} value={q.sep ? 'yes' : 'no'} options={[{ id: 'yes', label: t('Included') }, { id: 'no', label: t('No') }]}
+            onChange={(v) => set({ sep: v === 'yes' })} hint={t('Often cheaper; you handle the connections')} />
         </div>
       </section>
 
       {/* A new region's page is drawn from nothing: the last region's fares would sit under the wrong tab. */}
       {!current && <Loading bare />}
       {current && feed && <Cheapest list={feed.gateways.map(rank)} dealPct={dealPct}
-        title={q.region === 'brazil_domestic' ? 'Cheapest trips within Brazil right now' : `Cheapest way into ${regionName} right now`}
+        title={q.region === 'brazil_domestic' ? t('Cheapest trips within Brazil right now') : t('Cheapest way into {region} right now', { region: regionName })}
         // Only Europe has a watched list of airports, so only there is one "new".
-        newAirports={q.region === 'europe'} when={q.window === 1 ? 'month' : winLabel(q.window)} onOpen={setSheet} onWiden={q.window < 12 ? () => set({ window: 12 as WindowMonths }) : null} />}
+        newAirports={q.region === 'europe'} when={period(q.window)} onOpen={setSheet} onWiden={q.window < 12 ? () => set({ window: 12 as WindowMonths }) : null} />}
       <FareSheet g={sheet} usual={chosen?.usual ?? 'average'} red={chosen?.red ?? false} airports={q.airports} window={q.window} nights={q.nights} onClose={() => setSheet(null)} />
 
       {current && feed && <section className="section" aria-live="polite" aria-busy={loading} aria-labelledby="deals-title">
           <>
             {/* The last answer stays on screen while a changed filter loads. */}
-            {loading && <div className="progress" role="progressbar" aria-label="Loading"><div /></div>}
+            {loading && <div className="progress" role="progressbar" aria-label={t('Loading')}><div /></div>}
             <div className="list-head">
-              <h2 id="deals-title">{q.region === 'brazil_domestic' ? 'All domestic fares' : `All fares to ${regionName}`}</h2>
-              <span className="meta">{n ? `${places} destination${places > 1 ? 's' : ''} · ${n} fare${n > 1 ? 's' : ''}` : ''}</span>
+              <h2 id="deals-title">{q.region === 'brazil_domestic' ? t('All domestic fares') : t('All fares to {region}', { region: regionName })}</h2>
+              <span className="meta">{n ? `${count(places, '{n} destination', '{n} destinations')} · ${count(n, '{n} fare', '{n} fares')}` : ''}</span>
             </div>
-            {n > 0 && <p className="key">Crossed-out prices are the usual price for that route. Where we don't have one yet, we compare with the average for {q.region === 'brazil_domestic' ? 'trips within Brazil' : regionName}.</p>}
-            {feed.notice && <div className="notice" role="status">{feed.notice}</div>}
+            {n > 0 && <p className="key">{q.region === 'brazil_domestic' ? t("Crossed-out prices are the usual price for that route. Where we don't have one yet, we compare with the average for trips within Brazil.") : t("Crossed-out prices are the usual price for that route. Where we don't have one yet, we compare with the average for {region}.", { region: regionName })}</p>}
+            {feed.notice && <div className="notice" role="status">{tx(feed.notice)}</div>}
             {n > 0 && <FareList key={q.region} fares={feed.fares} region={regionName} minPctBelow={meta.minPctBelow} airports={q.airports} window={q.window} compare={meta.compare} />}
             {n === 0 && (feed.coverage.status === 'empty' || feed.coverage.status === 'error' || feed.coverage.status === 'unknown') && (
               <div className="quiet">
-                <h3>We couldn't get results for this route right now</h3>
-                <p>Our current source didn't return fares for {scope}. This is usually a gap on our side, not a lack of flights. Fares almost certainly exist.</p>
+                <h3>{t("We couldn't get results for this route right now")}</h3>
+                <p>{t("Our current source didn't return fares for {scope}. This is usually a gap on our side, not a lack of flights. Fares almost certainly exist.", { scope })}</p>
                 <div className="row">
-                  <button className="btn btn-primary" disabled={retrying || feed.coverage.alternativeProviders === 0} onClick={retry}>{retrying ? 'Trying another source…' : 'Try another source'}</button>
-                  {!any && <button className="btn btn-secondary" onClick={() => set({ airports: 'any' })}>Search from any Brazilian airport</button>}
+                  <button className="btn btn-primary" disabled={retrying || feed.coverage.alternativeProviders === 0} onClick={retry}>{t(retrying ? 'Trying another source…' : 'Try another source')}</button>
+                  {!any && <button className="btn btn-secondary" onClick={() => set({ airports: 'any' })}>{t('Search from any Brazilian airport')}</button>}
                 </div>
                 <span className="small">
-                  {feed.coverage.lastChecked ? `Last checked ${clock(feed.coverage.lastChecked)} via ${feed.coverage.provider}` : 'Not checked yet'} · {feed.coverage.alternativeProviders} other source{feed.coverage.alternativeProviders === 1 ? '' : 's'} available
+                  {feed.coverage.lastChecked ? t('Last checked {time} via {source}', { time: clock(feed.coverage.lastChecked), source: feed.coverage.provider ?? '' }) : t('Not checked yet')} · {count(feed.coverage.alternativeProviders, '{n} other source available', '{n} other sources available')}
                 </span>
               </div>
             )}
             {n === 0 && (feed.coverage.status === 'ok' || feed.coverage.status === 'partial') && (
               <div className="quiet">
-                <h3>No fares match these filters right now</h3>
-                <p>We haven't seen a fare for {scope} in the last 7 days. Widen the filters, or check back after the next scan.</p>
+                <h3>{t('No fares match these filters right now')}</h3>
+                <p>{t("We haven't seen a fare for {scope} in the last 7 days. Widen the filters, or check back after the next scan.", { scope })}</p>
                 <div className="row">
-                  {!any && <button className="btn btn-secondary" onClick={() => set({ airports: 'any' })}>Search from any Brazilian airport</button>}
-                  {q.window < 12 && <button className="btn btn-secondary" onClick={() => set({ window: 12 as WindowMonths })}>Look 12 months ahead</button>}
-                  {lengthText && <button className="btn btn-secondary" onClick={() => set({ nights: {} })}>Any trip length</button>}
+                  {!any && <button className="btn btn-secondary" onClick={() => set({ airports: 'any' })}>{t('Search from any Brazilian airport')}</button>}
+                  {q.window < 12 && <button className="btn btn-secondary" onClick={() => set({ window: 12 as WindowMonths })}>{t('Look 12 months ahead')}</button>}
+                  {lengthText && <button className="btn btn-secondary" onClick={() => set({ nights: {} })}>{t('Any trip length')}</button>}
                 </div>
               </div>
             )}
@@ -326,7 +328,7 @@ export function Loading({ bare = false }: { bare?: boolean }) {
   const bar = (width: string, height = 12) => <i className="sk" style={{ width, height }} />;
   return (
     <div className="loading" role="status">
-      <span className="sr-only">Loading deals…</span>
+      <span className="sr-only">{t('Loading deals…')}</span>
       <div className="progress" aria-hidden><div /></div>
       {!bare && <div className="masthead" aria-hidden>{bar('280px', 64)}</div>}
       <div className="section" aria-hidden>

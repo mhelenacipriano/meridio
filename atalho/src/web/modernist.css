@@ -9,12 +9,41 @@
   --control: #7d8187;
   --rule: #d9dad4;
   --signal: #c5280e; /* a fare below its usual price, and whatever is selected */
+  --fill: #c5280e; /* red behind white text */
+  --fill-hover: #a3200a;
+  --band: #15171b; /* the dark "cheapest" band, in both themes */
+  --on-band: #f5f5f2;
+  --band-muted: #b9bcc2;
+  --band-soft: #d3d5d8;
+  --band-rule: #44474e;
+  --band-hover: #262930;
+  --band-signal: #ff9783;
   --shade: #fbe2dc; /* behind selected things */
   --on-shade: #a3200a;
   --amber: #7a5300; /* separate tickets and risk */
   --amber-tint: #f7efd9;
   --float: 0 16px 40px rgb(20 22 27 / 0.16);
   --edge: 64px;
+}
+
+:root { color-scheme: light; }
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #131519;
+  --white: #1c1f25; /* raised surfaces */
+  --ink: #eceef1;
+  --graphite: #a7abb4;
+  --control: #71757f;
+  --rule: #2e323a;
+  --signal: #ff7a61;
+  --shade: #3d201b;
+  --on-shade: #ffab9b;
+  --amber: #e4b454;
+  --amber-tint: #2e2613;
+  --float: 0 16px 40px rgb(0 0 0 / 0.55);
+  --band: #23262d;
+  --on-band: #f5f5f2;
+  --band-hover: #2d313a;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -46,8 +75,8 @@ s { text-decoration-thickness: 1px; }
   font-size: 14px; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; cursor: pointer;
 }
 .btn:hover { border-color: var(--ink); color: var(--ink); }
-.btn-primary { background: var(--signal); border-color: var(--signal); color: var(--white); }
-.btn-primary:hover { background: var(--on-shade); border-color: var(--on-shade); color: var(--white); }
+.btn-primary { background: var(--fill); border-color: var(--fill); color: #fff; }
+.btn-primary:hover { background: var(--fill-hover); border-color: var(--fill-hover); color: #fff; }
 .btn:disabled { opacity: 0.5; cursor: default; }
 .linkbtn, .line-check, .line-link, .gf-links a {
   display: inline-block; padding: 4px 0; border: 0; background: none; color: var(--ink);

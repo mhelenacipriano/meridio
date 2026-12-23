@@ -46,8 +46,8 @@ s { text-decoration-thickness: 1px; }
   font-size: 14px; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; cursor: pointer;
 }
 .btn:hover { border-color: var(--ink); color: var(--ink); }
-.btn-primary { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-.btn-primary:hover { background: #33363d; color: var(--paper); }
+.btn-primary { background: var(--signal); border-color: var(--signal); color: var(--white); }
+.btn-primary:hover { background: var(--on-shade); border-color: var(--on-shade); color: var(--white); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 .linkbtn, .line-check, .line-link, .gf-links a {
   display: inline-block; padding: 4px 0; border: 0; background: none; color: var(--ink);

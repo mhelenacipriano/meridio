@@ -1,5 +1,6 @@
 import type { DealCard, FareRow } from '../shared/types';
 import { plain } from './AirportPicker';
+import { city, country } from './i18n';
 
 export type FareSort = 'price' | 'discount';
 
@@ -38,7 +39,7 @@ export const isDeal = (f: Pick<FareRow, 'cached' | 'pctBelow'>, minPctBelow: num
 export function filterFares(fares: FareRow[], x: FareListFilter, minPctBelow: number): FareRow[] {
   const q = plain(x.search.trim());
   return fares
-    .filter((f) => (!q || plain(`${f.city} ${f.country}`).includes(q) || plain(f.code).startsWith(q))
+    .filter((f) => (!q || plain(`${f.city} ${f.country} ${city(f.city)} ${country(f.country)}`).includes(q) || plain(f.code).startsWith(q))
       && (!x.country || f.country === x.country)
       && (x.maxPrice == null || f.price <= x.maxPrice)
       && (!x.dealsOnly || isDeal(f, minPctBelow))

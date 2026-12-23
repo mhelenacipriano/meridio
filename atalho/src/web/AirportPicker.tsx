@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Meta } from './client';
 import { Chevron } from './ui';
+import { t } from './i18n';
 
 /** Lower case without accents, so "sao" finds São Paulo and "florianopolis" finds Florianópolis. */
 export const plain = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
@@ -67,16 +68,16 @@ export function AirportPicker({ airports, selected, any, labelledBy, onMine, onA
       <div className="picker" ref={root} onKeyDown={(e) => { if (open && e.key === 'Escape') { e.preventDefault(); close(); } }}>
         <div className="seg" role="group" aria-labelledby={labelledBy}>
           <button ref={button} type="button" className="seg-opt" aria-pressed={!any} aria-haspopup="listbox" aria-expanded={open} onClick={mine}>
-            My airports <Chevron up={open} />
+            {t('My airports')} <Chevron up={open} />
           </button>
-          <button type="button" className="seg-opt" aria-pressed={any} onClick={() => { setOpen(false); onAny(); }}>Any Brazilian airport</button>
+          <button type="button" className="seg-opt" aria-pressed={any} onClick={() => { setOpen(false); onAny(); }}>{t('Any Brazilian airport')}</button>
         </div>
         {open && (
           <div className="picker-panel">
             <input className="picker-input" autoFocus role="combobox" aria-expanded="true" aria-controls={`${id}-list`}
-              aria-activedescendant={current ? `${id}-${current.code}` : undefined} aria-label="Search airports" placeholder="Search city or code"
+              aria-activedescendant={current ? `${id}-${current.code}` : undefined} aria-label={t('Search airports')} placeholder={t('Search city or code')}
               value={query} onChange={(e) => { setQuery(e.target.value); setActive(0); }} onKeyDown={onKey} />
-            <ul className="picker-list" role="listbox" aria-multiselectable="true" aria-label="Airports" id={`${id}-list`}>
+            <ul className="picker-list" role="listbox" aria-multiselectable="true" aria-label={t('Airports')} id={`${id}-list`}>
               {found.map((a, i) => (
                 <li key={a.code} id={`${id}-${a.code}`} role="option" aria-selected={selected.includes(a.code)} data-active={a === current}
                   className="picker-option" onPointerMove={() => setActive(i)} onPointerDown={(e) => e.preventDefault()} onClick={() => onToggle(a.code)}>
@@ -85,20 +86,20 @@ export function AirportPicker({ airports, selected, any, labelledBy, onMine, onA
                 </li>
               ))}
             </ul>
-            {!found.length && <div className="picker-none">No airport matches “{query}”.</div>}
+            {!found.length && <div className="picker-none">{t('No airport matches “{x}”.', { x: query })}</div>}
             <div className="picker-foot">
-              <span>{selected.length === 1 ? 'Keep at least one airport.' : `${selected.length} selected`}</span>
-              <button className="linkbtn" onClick={close}>Done</button>
+              <span>{selected.length === 1 ? t('Keep at least one airport.') : t('{n} selected', { n: selected.length })}</span>
+              <button className="linkbtn" onClick={close}>{t('Done')}</button>
             </div>
           </div>
         )}
       </div>
       {!any && (
-        <ul className="tags" aria-label="Selected airports">
+        <ul className="tags" aria-label={t('Selected airports')}>
           {selected.map((code) => (
             <li key={code}>
               {selected.length === 1 ? <span className="tag"><strong>{code}</strong> {cityOf(code)}</span> : (
-                <button type="button" className="tag" aria-label={`Remove ${cityOf(code)} (${code})`}
+                <button type="button" className="tag" aria-label={t('Remove {x}', { x: `${cityOf(code)} (${code})` })}
                   onClick={() => { onToggle(code); button.current?.focus(); }}>
                   <strong>{code}</strong> {cityOf(code)} <span className="tag-x" aria-hidden>×</span>
                 </button>

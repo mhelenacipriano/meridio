@@ -4,6 +4,7 @@ import type { DealCard } from '../../shared/types';
 import { api } from '../client';
 import { usualOf } from '../fares';
 import { brl, dur } from '../format';
+import { city, country, range, t, tx } from '../i18n';
 import { Arrow, Saving, Was } from '../ui';
 
 const KEY = 'atalho.saved.v1';
@@ -18,14 +19,14 @@ export function toggleSaved(id: string): boolean {
 
 function Row({ d, minPctBelow }: { d: DealCard; minPctBelow: number }) {
   const usual = usualOf(d.baselineSource);
-  const notes = d.tags.filter((t) => t !== 'Direct' && t !== 'Self-transfer');
+  const notes = d.tags.filter((x) => x !== 'Direct' && x !== 'Self-transfer').map(tx);
   return (
     <li>
       <a className="fare" href={`#/deal/${d.id}`}>
-        <span className="fare-dest"><strong>{d.city}</strong><span>{[d.country, d.code, ...notes].join(' · ')}</span></span>
-        <span className="fare-dates">{d.dates}{d.returnDate && <small>{nightsBetween(d.departDate, d.returnDate)} nights</small>}</span>
+        <span className="fare-dest"><strong>{city(d.city)}</strong><span>{[country(d.country), d.code, ...notes].join(' · ')}</span></span>
+        <span className="fare-dates">{range(d.departDate, d.returnDate)}{d.returnDate && <small>{t('{n} nights', { n: nightsBetween(d.departDate, d.returnDate) })}</small>}</span>
         <span className="fare-from">{d.from}</span>
-        <span className="fare-flight">{[d.selfTransfer ? 'Separate tickets' : d.stops, d.durationMin ? dur(d.durationMin) : null].filter(Boolean).join(' · ')}<small>{d.route}</small></span>
+        <span className="fare-flight">{[d.selfTransfer ? t('Separate tickets') : tx(d.stops), d.durationMin ? dur(d.durationMin) : null].filter(Boolean).join(' · ')}<small>{d.route}</small></span>
         <span className="fare-vs"><Saving price={d.price} baseline={d.typical} usual={usual} red={1 - d.price / d.typical >= minPctBelow} /></span>
         <span className="fare-price"><Was price={d.price} baseline={d.typical} usual={usual} /><span className="price">{brl(d.price)}</span></span>
         <span className="fare-go" aria-hidden><Arrow /></span>
@@ -43,14 +44,14 @@ export function Saved() {
   }, []);
   return (
     <>
-      <header className="masthead masthead-page"><div><h1>Saved</h1><p>Deals you saved on this device.</p></div></header>
+      <header className="masthead masthead-page"><div><h1>{t('Saved')}</h1><p>{t('Deals you saved on this device.')}</p></div></header>
       <section className="section">
-        {!cards ? <p role="status">Loading…</p> : cards.length ? (
+        {!cards ? <p role="status">{t('Loading…')}</p> : cards.length ? (
           <div className="fares">
-            <div className="fare fare-head" aria-hidden><span>Destination</span><span>Dates</span><span>From</span><span>Flight</span><span>You save</span><span className="fare-price">Total</span><span /></div>
+            <div className="fare fare-head" aria-hidden><span>{t('Destination')}</span><span>{t('Dates')}</span><span>{t('From')}</span><span>{t('Flight')}</span><span>{t('You save')}</span><span className="fare-price">{t('Total')}</span><span /></div>
             <ul>{cards.map((c) => <Row key={c.id} d={c} minPctBelow={minPctBelow} />)}</ul>
           </div>
-        ) : <div className="quiet"><p>No saved deals yet. Open a deal and choose “Save deal”.</p><a className="btn btn-secondary" href="#/">Browse deals</a></div>}
+        ) : <div className="quiet"><p>{t('No saved deals yet. Open a deal and choose “Save deal”.')}</p><a className="btn btn-secondary" href="#/">{t('Browse deals')}</a></div>}
       </section>
     </>
   );

@@ -1,22 +1,24 @@
 import { versusUsual, type Usual } from './fares';
 import { brl } from './format';
+import { t } from './i18n';
 
 interface Against { price: number; baseline: number; usual: Usual }
 
 /** The usual price beside a fare, crossed out when the fare beats this route's own. */
 export function Was({ price, baseline, usual }: Against) {
   const v = versusUsual(price, baseline, usual);
-  if (v.crossOut) return <s className="was"><span className="sr-only">usually </span>{brl(baseline)}</s>;
+  if (v.crossOut) return <s className="was"><span className="sr-only">{t('usually')} </span>{brl(baseline)}</s>;
   if (v.direction === 'same') return null;
-  return <span className="was">{usual === 'own' ? 'usually' : 'average'} {brl(baseline)}</span>;
+  return <span className="was">{t(usual === 'own' ? 'usually' : 'average')} {brl(baseline)}</span>;
 }
 
 /** The difference in reais. `red` marks a fare far enough below usual to be a deal, confirmed or not. */
 export function Saving({ price, baseline, usual, red }: Against & { red: boolean }) {
   const v = versusUsual(price, baseline, usual);
-  const text = v.direction === 'same' ? `about ${usual === 'own' ? 'usual' : 'average'}`
-    : usual === 'average' ? `${brl(v.amount)} ${v.direction} average`
-      : v.direction === 'under' ? `Save ${brl(v.amount)}` : `${brl(v.amount)} more`;
+  const x = brl(v.amount);
+  const text = v.direction === 'same' ? t(usual === 'own' ? 'about usual' : 'about average')
+    : usual === 'average' ? t(v.direction === 'under' ? '{x} under average' : '{x} over average', { x })
+      : t(v.direction === 'under' ? 'Save {x}' : '{x} more', { x });
   return <span className={`saving saving-${v.direction}`} data-red={red}>{text}</span>;
 }
 

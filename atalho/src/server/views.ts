@@ -124,8 +124,18 @@ export function feed(d: Discovery, f: FeedFilters): FeedResponse & { notice: str
     region: f.region,
     fares: fareList(d, f, notice),
     gateways: cheapEntries(d.cfg, d.store, now, { region: f.region, origins: sel ? [...sel] : undefined, window: f.window, length: f.length, trip }).map((g) => {
-      const deal = d.liveDealFor(g.code, f.window, answers(d, f.airports, f.length, trip));
-      return { ...g, dealId: deal?.id ?? null, dealPrice: deal?.bestTotal ?? null };
+      const accept = answers(d, f.airports, f.length, trip);
+      const tripOf = (deal: DealRow) => {
+        const c = d.store.candidate(deal.candidateId)!;
+        return { from: pickStrategy(deal, true)?.legs[0]?.from ?? null, departDate: c.departDate, returnDate: c.returnDate };
+      };
+      // A check of the very trip shown comes before a cheaper check of another one.
+      const same = (deal: DealRow) => {
+        const t = tripOf(deal);
+        return accept(deal) && t.departDate === g.departDate && t.returnDate === g.returnDate && (g.from ? t.from === g.from : g.origins.includes(t.from!));
+      };
+      const deal = d.liveDealFor(g.code, f.window, same) ?? d.liveDealFor(g.code, f.window, accept);
+      return { ...g, dealId: deal?.id ?? null, dealPrice: deal?.bestTotal ?? null, ...(deal && { dealTrip: tripOf(deal) }) };
     }),
     updatedAt: updated,
     coverage: {

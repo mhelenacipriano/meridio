@@ -58,11 +58,17 @@ function FareSheet({ g, usual, red, airports, window: months, nights, onClose }:
     if (!g && el.open) el.close();
   }, [g]);
 
+  // The checked trip the server knows of may be another airport's or other dates.
+  const other = g?.dealTrip;
+  const isThisTrip = !!g?.dealId && !!other && other.departDate === g.departDate && other.returnDate === g.returnDate
+    && (g.from ? other.from === g.from : g.origins.includes(other.from ?? ''));
+
   const check = async () => {
     if (!g) return;
     setState({ kind: 'checking' });
     try {
-      const r = await api.checkFare(g.code, airports, months, undefined, nights, g.tripType);
+      // Price exactly what the card shows: its airport and dates.
+      const r = await api.checkFare(g.code, g.from ? [g.from] : airports, months, g, nights, g.tripType);
       if (r.state === 'deal') { ref.current?.close(); location.hash = `#/deal/${r.dealId}`; }
       else setState({ kind: 'error', message: r.message });
     } catch (e) {
@@ -100,12 +106,17 @@ function FareSheet({ g, usual, red, airports, window: months, nights, onClose }:
           {state.kind === 'error' && <div className="notice notice-error" role="alert">{tx(state.message)}</div>}
           {g.dealId && g.dealPrice != null && (
             <div className="sheet-checked">
-              <strong>{t("We've already checked a trip to {city}: {price} in total.", { city: city(g.city), price: brl(g.dealPrice) })}</strong>
-              <span>{t('That price includes any transfers but no bags, and may be for different dates or a different airport.')}</span>
+              <strong>{isThisTrip
+                ? t("We've already checked this trip: {price} in total.", { price: brl(g.dealPrice) })
+                : other?.from
+                  ? t("We've also checked a different trip to {city}, from {x} on {dates}: {price} in total.", { city: city(g.city), x: other.from, dates: range(other.departDate, other.returnDate), price: brl(g.dealPrice) })
+                  : t("We've also checked a different trip to {city}: {price} in total.", { city: city(g.city), price: brl(g.dealPrice) })}</strong>
+              <span>{t('That price includes any transfers but no bags.')}</span>
+              {!isThisTrip && <a className="line-link" href={`#/deal/${g.dealId}`} onClick={() => ref.current?.close()}>{t('See that trip')}</a>}
             </div>
           )}
           <div className="sheet-actions">
-            {g.dealId
+            {isThisTrip
               ? <a className="btn btn-primary" href={`#/deal/${g.dealId}`} onClick={() => ref.current?.close()}>{t('See the checked trip')}</a>
               : (
                 <button className="btn btn-primary" onClick={check} disabled={state.kind === 'checking'} aria-busy={state.kind === 'checking'}>
@@ -118,7 +129,7 @@ function FareSheet({ g, usual, red, airports, window: months, nights, onClose }:
               </a>
             ))}
           </div>
-          {!g.dealId && <span className="small">{t(state.kind === 'checking' ? 'This can take up to a minute.' : 'Checking uses a few searches from this month’s budget.')}</span>}
+          {!isThisTrip && <span className="small">{t(state.kind === 'checking' ? 'This can take up to a minute.' : 'Checking uses a few searches from this month’s budget.')}</span>}
         </div>
       )}
     </dialog>

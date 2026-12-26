@@ -377,3 +377,22 @@ describe('route history in a normal run', () => {
     expect(routeHistory.prices).toBeGreaterThanOrEqual(30);
   });
 });
+
+describe('a card and the trip it opens', () => {
+  it('says which trip was checked, and prefers the one the card shows', async () => {
+    const { d, store, clock } = makeDiscovery();
+    const fare = (price: number, departDate: string, returnDate: string): ObservationRow => ({
+      observedAt: clock(), origin: 'REC', origins: ['REC'], dest: 'ORY', destName: 'Paris', country: 'FR', region: 'europe', windowMonths: 3,
+      tripType: 'round_trip', departDate, returnDate, price, typical: null, stops: 1, durationMin: 700, provider: 'travelpayouts', engine: 'deals', link: null,
+    });
+    store.addObservations([fare(900, '2027-01-20', '2027-01-30'), fare(3100, '2027-02-02', '2027-02-12')]);
+    const card = () => feed(d, { region: 'europe', airports: ['REC'], window: 12, trip: 'round_trip', separateTickets: true }).gateways.find((g) => g.code === 'ORY')!;
+    expect(card()).toMatchObject({ price: 900, departDate: '2027-01-20', dealId: null });
+
+    await d.checkFare('ORY', ['REC'], undefined, { depart: '2027-02-02', ret: '2027-02-12' });
+    expect(card().dealTrip).toEqual({ from: 'REC', departDate: '2027-02-02', returnDate: '2027-02-12' });
+
+    const mine = await d.checkFare('ORY', ['REC'], undefined, { depart: '2027-01-20', ret: '2027-01-30' });
+    expect(card()).toMatchObject({ dealId: (mine as { dealId: string }).dealId, dealTrip: { departDate: '2027-01-20', returnDate: '2027-01-30' } });
+  });
+});

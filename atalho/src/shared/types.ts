@@ -79,6 +79,8 @@ export interface GatewayEntry {
   /** A live, fully checked deal to this airport, if there is one, and its total price. */
   dealId: string | null;
   dealPrice: number | null;
+  /** Which trip that checked deal is: not always the one this entry shows. */
+  dealTrip?: { from: string | null; departDate: string; returnDate: string | null };
 }
 
 /** One line of the fares list: a fare seen in discovery, or a trip that has been fully checked. */

@@ -213,5 +213,6 @@ export function health(d: Discovery): HealthResponse {
     gaps,
     reallocations: d.store.reallocations(pb.period).slice(0, 20),
     history: d.store.historySummary(),
+    routeHistory: d.store.routeHistorySummary(),
   };
 }

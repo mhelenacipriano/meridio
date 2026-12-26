@@ -7,7 +7,7 @@ import { departureGroups, planStage1 } from '../src/server/funnel/stage1';
 import { TravelpayoutsProvider } from '../src/server/providers/travelpayouts';
 import type { HttpGet } from '../src/server/providers/types';
 import { Store, type ObservationRow } from '../src/server/store/db';
-import { feed } from '../src/server/views';
+import { feed, health } from '../src/server/views';
 import { makeDiscovery, testConfig } from './helpers';
 
 const answer = (status: number, body: unknown) => ({ status, json: async () => body });
@@ -365,5 +365,15 @@ describe('airports Aviasales has no flights for', () => {
 
   it('still report a refusal about an airport it does fly from', async () => {
     expect(await refusing(true).deals({ ...query, origin: 'CAF' })).toMatchObject({ status: 'error', message: 'Aviasales answered HTTP 400' });
+  });
+});
+
+describe('route history in a normal run', () => {
+  it('comes with the full-price checks and shows in the health report', async () => {
+    const { d } = makeDiscovery();
+    await d.runCycle();
+    const { routeHistory } = health(d);
+    expect(routeHistory.trips).toBeGreaterThan(0);
+    expect(routeHistory.prices).toBeGreaterThanOrEqual(30);
   });
 });

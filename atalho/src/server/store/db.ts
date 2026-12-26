@@ -15,6 +15,7 @@ import type {
   UserPrefs,
   WindowMonths,
 } from '../../shared/types';
+import type { FlightsQuery, FlightsResult } from '../providers/types';
 
 /**
  * The part of a fare_history insert that reads a price_observations row, used
@@ -220,6 +221,34 @@ const MIGRATIONS: string[] = [
   END;
   INSERT INTO fare_history SELECT ${historyColumns('').list} FROM price_observations WHERE ${historyColumns('').origin} IS NOT NULL ${KEEP_LOWEST};
   `,
+  // 4 — what a paid route search says about that exact trip: the provider's usual range and its price on earlier days
+  `
+  CREATE TABLE route_checks (
+    origins TEXT NOT NULL,       -- comma-joined airports searched together
+    dest TEXT NOT NULL,
+    depart_date TEXT NOT NULL,
+    return_date TEXT NOT NULL,   -- '' for one way
+    adults INTEGER NOT NULL,
+    day TEXT NOT NULL,           -- when it was searched (UTC)
+    provider TEXT NOT NULL,
+    lowest REAL,
+    level TEXT,
+    typical_low REAL,
+    typical_high REAL,
+    PRIMARY KEY (origins, dest, depart_date, return_date, adults, day)
+  ) WITHOUT ROWID;
+  CREATE TABLE route_price_history (
+    origins TEXT NOT NULL,
+    dest TEXT NOT NULL,
+    depart_date TEXT NOT NULL,
+    return_date TEXT NOT NULL,
+    adults INTEGER NOT NULL,
+    day TEXT NOT NULL,           -- the day that had this price
+    price REAL NOT NULL,
+    provider TEXT NOT NULL,
+    PRIMARY KEY (origins, dest, depart_date, return_date, adults, day)
+  ) WITHOUT ROWID;
+  `,
 ];
 
 export interface SearchLogEntry {
@@ -368,6 +397,8 @@ export class Store {
       this.db.prepare(`DELETE FROM credit_ledger WHERE search_id IN (SELECT id FROM search_log WHERE ${MOCK})`).run();
       const searches = Number(this.db.prepare(`DELETE FROM search_log WHERE ${MOCK}`).run().changes);
       this.db.prepare(`DELETE FROM fare_history WHERE ${MOCK}`).run();
+      this.db.prepare(`DELETE FROM route_checks WHERE ${MOCK}`).run();
+      this.db.prepare(`DELETE FROM route_price_history WHERE ${MOCK}`).run();
       this.db.prepare(`DELETE FROM query_cache WHERE ${MOCK}`).run();
       this.db.prepare(`DELETE FROM gaps WHERE ${MOCK}`).run();
       return { deals, candidates, observations, searches };
@@ -487,6 +518,27 @@ export class Store {
   historySummary(): { since: string | null; days: number; prices: number } {
     const r = this.db.prepare('SELECT MIN(day) since, COUNT(DISTINCT day) days, COUNT(*) prices FROM fare_history').get() as Row;
     return { since: r.since ?? null, days: Number(r.days), prices: Number(r.prices) };
+  }
+
+  /** Saves a route search's price range and history. A later search of the same trip updates the days it covers. */
+  recordRoutePrices(q: FlightsQuery, found: FlightsResult, provider: string, now: string) {
+    const leg = q.legs[0];
+    const trip = [leg.from.join(','), leg.to.join(','), leg.date, q.kind === 'round_trip' ? q.returnDate ?? '' : '', q.adults] as const;
+    const { insights, typicalRange } = found;
+    if (!insights && !typicalRange) return;
+    this.tx(() => {
+      this.db.prepare('INSERT OR REPLACE INTO route_checks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(...trip, now.slice(0, 10), provider, insights?.lowest ?? null, insights?.level ?? null, typicalRange?.[0] ?? null, typicalRange?.[1] ?? null);
+      const point = this.db.prepare('INSERT OR REPLACE INTO route_price_history VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+      for (const [day, price] of insights?.history ?? []) point.run(...trip, day, price, provider);
+    });
+  }
+
+  /** The history that came with route searches: how many trips, and how far back. */
+  routeHistorySummary(): { trips: number; prices: number; since: string | null } {
+    const trips = this.db.prepare('SELECT COUNT(*) n FROM (SELECT DISTINCT origins, dest, depart_date, return_date, adults FROM route_checks)').get() as Row;
+    const points = this.db.prepare('SELECT COUNT(*) n, MIN(day) since FROM route_price_history').get() as Row;
+    return { trips: Number(trips.n), prices: Number(points.n), since: points.since ?? null };
   }
 
   addObservations(rows: ObservationRow[]) {

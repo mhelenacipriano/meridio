@@ -12,7 +12,7 @@ const SITE = 'https://www.aviasales.com';
 const MIN_NIGHTS = 3;
 const MAX_NIGHTS = 30;
 
-interface Place { city: string; country: string | null }
+interface Place { city: string; country: string | null; flies?: boolean }
 
 export class TravelpayoutsProvider implements FlightProvider {
   readonly id = 'travelpayouts';
@@ -36,6 +36,10 @@ export class TravelpayoutsProvider implements FlightProvider {
     let places: Map<string, Place>;
     try {
       const res = await this.http(`${API}/aviasales/v3/prices_for_dates?${qs}`, this.opts.timeoutMs, { 'x-access-token': this.opts.token });
+      // It refuses airports it has no flights for: that is no fares, not a fault.
+      if (res.status === 400 && !(await this.loadPlaces()).get(q.origin)?.flies) {
+        return { status: 'empty', items: [], credits: 0, dropped: 0, cached: false, message: `Aviasales doesn't cover ${q.origin}` };
+      }
       if (res.status !== 200) return fail(`Aviasales answered HTTP ${res.status}`);
       const body = (await res.json()) as { success?: boolean; data?: unknown; error?: unknown };
       if (body.success === false || !Array.isArray(body.data)) return fail(`Aviasales: ${String(body.error ?? 'unexpected answer')}`);
@@ -62,7 +66,7 @@ export class TravelpayoutsProvider implements FlightProvider {
     const get = async (name: string) => {
       const res = await this.http(`${API}/data/en/${name}.json`, 60_000);
       if (res.status !== 200) throw new Error(`${name} list answered HTTP ${res.status}`);
-      return (await res.json()) as { code: string; city_code?: string; country_code?: string; name?: string; name_translations?: { en?: string } }[];
+      return (await res.json()) as { code: string; city_code?: string; country_code?: string; flightable?: boolean; name?: string; name_translations?: { en?: string } }[];
     };
     const load = Promise.all([get('cities'), get('airports')]).then(([cities, airports]) => {
       const out = new Map<string, Place>();
@@ -71,7 +75,7 @@ export class TravelpayoutsProvider implements FlightProvider {
       // An airport is shown under its city's name; its code wins over a city with the same code.
       for (const a of airports) {
         const city = a.city_code ? out.get(a.city_code) : undefined;
-        out.set(a.code, { city: city?.city ?? name(a), country: a.country_code ?? city?.country ?? null });
+        out.set(a.code, { city: city?.city ?? name(a), country: a.country_code ?? city?.country ?? null, flies: a.flightable });
       }
       return out;
     });

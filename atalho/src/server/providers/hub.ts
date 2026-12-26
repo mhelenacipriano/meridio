@@ -66,8 +66,14 @@ export class ProviderHub {
   deals(q: DealsQuery, meta: CallMeta) {
     return this.run<FareObservation>('deals', q, meta, (p) => p.deals!(q));
   }
-  flights(q: FlightsQuery, meta: CallMeta) {
-    return this.run<FlightsResult>('flights', q, meta, (p) => p.flights!(q));
+  async flights(q: FlightsQuery, meta: CallMeta) {
+    const res = await this.run<FlightsResult>('flights', q, meta, (p) => p.flights!(q));
+    // A fresh search of a simple trip carries the provider's history for it: keep what we paid for.
+    const found = res.items[0];
+    if (found && !res.cached && res.provider && q.kind !== 'multi_city' && !q.bookingToken && !q.departureToken && q.bags === 0) {
+      this.store.recordRoutePrices(q, found, res.provider, this.clock());
+    }
+    return res;
   }
 
   static cacheKey(provider: string, engine: Engine, q: unknown): string {

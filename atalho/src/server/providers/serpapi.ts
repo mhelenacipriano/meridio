@@ -10,7 +10,7 @@
 import type { BookingOffer, Engine } from '../../shared/types';
 import { countryIso } from '../../shared/countries';
 import { addDays } from '../../shared/dates';
-import {
+import { type PriceInsights,
   classify,
   defaultHttpGet,
   type DealsQuery,
@@ -40,6 +40,27 @@ export interface SerpApiOptions {
   timeoutMs: number;
   creditsPerSearch: Record<Engine, number>;
   http?: HttpGet;
+}
+
+/** Google's price_insights. Anything malformed is left out: it must not fail a search. */
+function parseInsights(raw: unknown): { typicalRange: [number, number] | null; insights: PriceInsights | null } {
+  const p = (raw ?? {}) as { lowest_price?: unknown; price_level?: unknown; typical_price_range?: unknown; price_history?: unknown };
+  const price = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+  const tr = Array.isArray(p.typical_price_range) ? p.typical_price_range : [];
+  const low = price(tr[0]);
+  const high = price(tr[tr.length - 1]);
+  const typicalRange: [number, number] | null = low != null && high != null ? [low, high] : null;
+  const history = (Array.isArray(p.price_history) ? p.price_history : []).flatMap((point): [string, number][] => {
+    const [at, value] = Array.isArray(point) ? point : [];
+    const amount = price(value);
+    // Seconds since 1970, at local midnight: round to the nearest day.
+    if (typeof at !== 'number' || !(at > 0 && at < 1e11) || amount == null) return [];
+    return [[new Date((at + 43_200) * 1000).toISOString().slice(0, 10), amount]];
+  });
+  const lowest = price(p.lowest_price);
+  const level = typeof p.price_level === 'string' ? p.price_level : null;
+  const any = history.length || typicalRange || level || lowest != null;
+  return { typicalRange, insights: any ? { lowest, level, history } : null };
 }
 
 export class SerpApiProvider implements FlightProvider {
@@ -206,10 +227,9 @@ export class SerpApiProvider implements FlightProvider {
         }),
       });
     }
-    const tr = r.body.price_insights?.typical_price_range;
-    const typicalRange: [number, number] | null = Array.isArray(tr) && tr.length ? [Number(tr[0]), Number(tr[tr.length - 1])] : null;
+    const { typicalRange, insights } = parseInsights(r.body.price_insights);
     const status = classify(options.length, dropped);
-    return { status, items: options.length ? [{ options, typicalRange }] : [], credits: r.credits, dropped, cached: false };
+    return { status, items: options.length ? [{ options, typicalRange, ...(insights && { insights }) }] : [], credits: r.credits, dropped, cached: false };
   }
 }
 

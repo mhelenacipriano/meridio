@@ -91,10 +91,20 @@ export interface FlightOption {
   departureToken?: string | null;
 }
 
+export interface PriceInsights {
+  lowest: number | null;
+  /** The provider's own verdict: "low", "typical" or "high". */
+  level: string | null;
+  /** [day, price], one per day. */
+  history: [string, number][];
+}
+
 export interface FlightsResult {
   options: FlightOption[];
   /** price_insights.typical_price_range when the provider gives it. */
   typicalRange: [number, number] | null;
+  /** The rest of price_insights: how this exact trip's lowest price has moved. */
+  insights?: PriceInsights;
   /** Answer to a bookingToken query. */
   offers?: BookingOffer[];
 }

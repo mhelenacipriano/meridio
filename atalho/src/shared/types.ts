@@ -300,6 +300,8 @@ export interface HealthResponse {
   reallocations: { at: string; bucket: string; from: number; to: number; reason: string }[];
   /** Daily lowest prices kept per route: first day, days covered and rows. */
   history: { since: string | null; days: number; prices: number };
+  /** Past prices that came with route searches, for those exact trips. */
+  routeHistory: { trips: number; prices: number; since: string | null };
 }
 
 export interface UserPrefs {

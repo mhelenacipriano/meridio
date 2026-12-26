@@ -151,3 +151,38 @@ describe('ProviderHub', () => {
     expect(p.calls).toBe(0);
   });
 });
+
+describe('price history from a route search', () => {
+  const body = (insights: unknown) => ({
+    search_metadata: { status: 'Success' },
+    best_flights: [{ price: 3200, total_duration: 600, flights: [{ departure_airport: { id: 'GRU', time: '2027-03-04 22:00' }, arrival_airport: { id: 'LIS', time: '2027-03-05 11:00' }, airline: 'TAP', flight_number: 'TP 82', duration: 600 }] }],
+    price_insights: insights,
+  });
+  const trip = { kind: 'round_trip' as const, legs: [{ from: ['GRU'], to: ['LIS'], date: '2027-03-04' }], returnDate: '2027-03-11', bags: 0, adults: 1, currency: 'BRL' };
+  // Midnight in Brazil on 1 and 2 December 2026, in seconds.
+  const insights = { lowest_price: 3200, price_level: 'low', typical_price_range: [3400, 4100], price_history: [[1796094000, 3900], [1796180400, 3200], ['x', 1], [1796266800, -5], null] };
+
+  it('is read by day, leaving out what is malformed', async () => {
+    const r = await serp(http(200, body(insights))).flights(trip);
+    expect(r.items[0].typicalRange).toEqual([3400, 4100]);
+    expect(r.items[0].insights).toEqual({ lowest: 3200, level: 'low', history: [['2026-12-01', 3900], ['2026-12-02', 3200]] });
+    expect((await serp(http(200, body(undefined))).flights(trip)).items[0].insights).toBeUndefined();
+  });
+
+  it('is saved once per paid search, and not for booking or return lookups', async () => {
+    const store = new Store(':memory:');
+    const h = http(200, body(insights));
+    const provider = serp(h);
+    const hub = new ProviderHub([provider], { ...cfg, providers: { ...cfg.providers, order: { ...cfg.providers.order, flights: ['serpapi'] } } }, store, new Budget(cfg, store), () => '2026-12-27T12:00:00.000Z');
+    const meta = { stage: 'stage3' as const, origins: ['GRU'], region: 'europe' as const, account: 'br_europe' as const };
+    await hub.flights({ ...trip, departureToken: 't' }, meta);
+    await hub.flights({ ...trip, bookingToken: 'b' }, meta);
+    expect(store.routeHistorySummary()).toEqual({ trips: 0, prices: 0, since: null });
+    await hub.flights(trip, meta);
+    await hub.flights(trip, meta); // answered from the cache
+    expect(store.routeHistorySummary()).toEqual({ trips: 1, prices: 2, since: '2026-12-01' });
+    expect(store.db.prepare('SELECT * FROM route_checks').all()).toEqual([expect.objectContaining({ origins: 'GRU', dest: 'LIS', return_date: '2027-03-11', day: '2026-12-27', level: 'low', typical_low: 3400, typical_high: 4100 })]);
+    store.purgeMockData();
+    expect(store.routeHistorySummary().trips).toBe(1);
+  });
+});

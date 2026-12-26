@@ -208,7 +208,9 @@ export class MockProvider implements FlightProvider {
       layovers: segs.length > 1 ? [{ airport: hub!, minutes: 130, overnight: false }] : [],
     };
     const typical = Math.round(BASE_RT[tp?.region ?? 'europe'] * (tp?.factor ?? 1) * (q.kind === 'round_trip' ? 1 : 0.6));
-    return { status: 'ok', items: [{ options: [opt], typicalRange: [Math.round(typical * 0.9), Math.round(typical * 1.1)] }], credits: 1, dropped: 0, cached: false };
+    // A month of earlier prices wandering around today's.
+    const history = Array.from({ length: 30 }, (_, i): [string, number] => [addDays(this.today(), i - 29), Math.round(price * (i === 29 ? 1 : 0.92 + hash(from + to + i) * 0.2))]);
+    return { status: 'ok', items: [{ options: [opt], typicalRange: [Math.round(typical * 0.9), Math.round(typical * 1.1)], insights: { lowest: price, level: 'typical', history } }], credits: 1, dropped: 0, cached: false };
   }
 
   /** Return flights for a round-trip outbound (departureToken). The price stays the round-trip price. */

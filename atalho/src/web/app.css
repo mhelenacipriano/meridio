@@ -36,7 +36,7 @@ main { flex: 1; }
 .filters { padding: 16px var(--edge); border-bottom: 1px solid var(--rule); }
 .filters-toggle { display: none; }
 /* columns as wide as their choices, so longer Portuguese words don't wrap them */
-.filters-body { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 16px 32px; align-items: start; }
+.filters-body { display: grid; grid-template-columns: repeat(5, auto); justify-content: space-between; gap: 16px 32px; align-items: start; }
 /* the airport tags and the hint wrap inside their column instead of widening it */
 .filters .tags, .filter-hint { width: 0; min-width: 100%; }
 .fgroup { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; min-width: 0; }
@@ -48,6 +48,9 @@ main { flex: 1; }
 .filters .seg-opt { min-height: 38px; padding: 0 13px; border-bottom: 0; }
 .filters .seg-opt + .seg-opt { border-left: 1px solid var(--control); }
 .filters .seg-opt:has(input:checked), .filters .seg-opt[aria-pressed='true'] { box-shadow: inset 0 -3px 0 var(--signal); }
+
+.filter-select { height: 40px; min-width: 130px; padding: 0 8px; border: 1px solid var(--control); border-radius: 0; background: var(--shade); box-shadow: inset 0 -3px 0 var(--signal); color: var(--on-shade); font-weight: 700; font-size: 14px; cursor: pointer; }
+.filter-select option { background: var(--white); color: var(--ink); font-weight: 400; }
 
 /* airport picker */
 .picker { position: relative; max-width: 100%; }
@@ -400,8 +403,8 @@ button.fare:focus-visible, a.fare:focus-visible, .route-row:focus-visible { outl
 }
 
 /* filter choices stay on one line: two columns where four get tight, slimmer boxes on the smallest phones */
-@media (min-width: 1101px) and (max-width: 1200px) {
-  .filters-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 1101px) and (max-width: 1300px) {
+  .filters-body { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 360px) {
   .filters .seg-opt { padding: 0 8px; font-size: 13px; }

@@ -90,7 +90,8 @@ export function handler(d: Discovery, opts: ApiOptions) {
         const window = d.cfg.windows.find((w) => w === Number(url.searchParams.get('window')));
         const date = (k: string) => { const v = url.searchParams.get(k); return v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null; };
         const depart = date('depart');
-        return send(res, 200, await d.checkFare(gw[1], airports, window, depart ? { depart, ret: date('return') } : undefined, tripLength(url.searchParams)));
+        const trip = url.searchParams.get('trip') === 'one_way' ? 'one_way' : d.cfg.discoveryTripType;
+        return send(res, 200, await d.checkFare(gw[1], airports, window, depart ? { depart, ret: date('return') } : undefined, tripLength(url.searchParams), trip));
       }
       const bk = p.match(/^\/api\/deals\/([a-f0-9]+)\/booking$/);
       if (bk && req.method === 'POST') {
@@ -132,6 +133,7 @@ export function handler(d: Discovery, opts: ApiOptions) {
           airports: d.cfg.brAirports.filter((a) => a.enabled).map((a) => ({ code: a.code, city: a.city, tier: a.tier })),
           windows: d.cfg.windows,
           tripType: d.cfg.discoveryTripType,
+          tripTypes: d.tripTypes(),
           minPctBelow: d.cfg.feed.minPctBelow,
           providers: d.hub.providerIds(),
           compare: !!d.skyscanner,

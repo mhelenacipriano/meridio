@@ -70,5 +70,5 @@ export function validate(cfg: Config): void {
 
 /** Airports whose international service hasn't been checked yet. Logged at startup. */
 export function unverifiedAirports(cfg: Config): string[] {
-  return cfg.brAirports.filter((a) => a.enabled && !a.serviceVerifiedOn).map((a) => a.code);
+  return cfg.brAirports.filter((a) => a.enabled && a.tier !== 'other' && !a.serviceVerifiedOn).map((a) => a.code);
 }

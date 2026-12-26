@@ -5,12 +5,14 @@ import type { BookingResponse, CompareResponse, ComparisonOut, DealCard, FeedRes
 export type Feed = FeedResponse & { notice: string | null };
 export interface Meta {
   regions: { id: RegionId; name: string }[];
-  airports: { code: string; city: string; tier: 'hub' | 'regional' }[];
+  airports: { code: string; city: string; tier: 'hub' | 'regional' | 'other' }[];
   windows: WindowMonths[];
   /** A deal is at least this share below its usual price. */
   minPctBelow: number;
   /** The only trip type discovery searches. */
   tripType: 'round_trip' | 'one_way';
+  /** Trip types with fares to list. Missing from an API that hasn't been updated yet. */
+  tripTypes?: ('round_trip' | 'one_way')[];
   providers: string[];
   /** A Skyscanner second opinion is available. */
   compare: boolean;
@@ -47,8 +49,8 @@ export const api = {
   recheck: (id: string) => fetch(apiUrl(`/api/deals/${id}/recheck`), { method: 'POST' }).then(j<Recheck>),
   booking: (id: string, kind: string) => fetch(apiUrl(`/api/deals/${id}/booking?strategy=${encodeURIComponent(kind)}`), { method: 'POST' }).then(j<BookingResponse>),
   /** `dates` asks for that exact trip rather than the cheapest one to the destination. */
-  checkFare: (code: string, airports: string[] | 'any', window: WindowMonths, dates?: { departDate: string; returnDate: string | null }, nights?: TripLength) =>
-    fetch(apiUrl(`/api/gateways/${code}/check?airports=${airports === 'any' ? 'any' : airports.join(',')}&window=${window}${dates ? `&depart=${dates.departDate}${dates.returnDate ? `&return=${dates.returnDate}` : ''}` : ''}&${new URLSearchParams(lengthParams(nights))}`), { method: 'POST' })
+  checkFare: (code: string, airports: string[] | 'any', window: WindowMonths, dates?: { departDate: string; returnDate: string | null }, nights?: TripLength, trip: TripType = 'round_trip') =>
+    fetch(apiUrl(`/api/gateways/${code}/check?airports=${airports === 'any' ? 'any' : airports.join(',')}&window=${window}${dates ? `&depart=${dates.departDate}${dates.returnDate ? `&return=${dates.returnDate}` : ''}` : ''}&${new URLSearchParams({ trip, ...lengthParams(nights) })}`), { method: 'POST' })
       .then(j<{ state: 'deal'; dealId: string; credits: number } | { state: 'unavailable'; message: string }>),
   compare: (t: { from: string; to: string; departDate: string; returnDate: string }) =>
     fetch(apiUrl(`/api/compare?from=${t.from}&to=${t.to}&depart=${t.departDate}&return=${t.returnDate}`), { method: 'POST' }).then(j<CompareResponse>),

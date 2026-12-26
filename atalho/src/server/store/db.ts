@@ -2,6 +2,7 @@
 // Schema changes go in MIGRATIONS as new entries; never edit an applied one.
 
 import { DatabaseSync } from 'node:sqlite';
+import { isCachedSource } from '../../shared/sources';
 import type {
   BucketId,
   ComparisonOut,
@@ -444,8 +445,12 @@ export class Store {
   addObservations(rows: ObservationRow[]) {
     const st = this.db.prepare(`INSERT INTO price_observations (observed_at, origin, origins, dest, dest_name, country, region, window_months, trip_type, depart_date, return_date, price, typical, stops, duration_min, provider, engine, link)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    // Cached sources repeat themselves every cycle: one row a day for the same fare is enough.
+    const repeat = this.db.prepare(`DELETE FROM price_observations WHERE dest = ? AND window_months = ? AND trip_type = ? AND observed_at >= ?
+      AND provider = ? AND origin IS ? AND depart_date = ? AND return_date IS ? AND price = ?`);
     this.tx(() => {
       for (const o of rows) {
+        if (isCachedSource(o.provider)) repeat.run(o.dest, o.windowMonths, o.tripType, o.observedAt.slice(0, 10), o.provider, o.origin, o.departDate, o.returnDate, o.price);
         st.run(o.observedAt, o.origin, o.origins.join(','), o.dest, o.destName, o.country, o.region, o.windowMonths, o.tripType,
           o.departDate, o.returnDate, o.price, o.typical, o.stops, o.durationMin, o.provider, o.engine, o.link ?? null);
       }
@@ -465,10 +470,10 @@ export class Store {
       .all(region, tripType, windowMonths, sinceIso, beforeIso) as Row[]).map((r) => r.price);
   }
 
-  observationsSince(sinceIso: string, region?: RegionId): ObservationRow[] {
-    const rows = (region
-      ? this.db.prepare('SELECT * FROM price_observations WHERE observed_at >= ? AND region = ?').all(sinceIso, region)
-      : this.db.prepare('SELECT * FROM price_observations WHERE observed_at >= ?').all(sinceIso)) as Row[];
+  /** `cachedSinceIso` leaves out older rows from cached sources, which don't count towards what's usual. */
+  observationsSince(sinceIso: string, region?: RegionId, cachedSinceIso = sinceIso): ObservationRow[] {
+    const sql = `SELECT * FROM price_observations WHERE observed_at >= ? AND (provider != 'travelpayouts' OR observed_at >= ?)` + (region ? ' AND region = ?' : '');
+    const rows = this.db.prepare(sql).all(...(region ? [sinceIso, cachedSinceIso, region] : [sinceIso, cachedSinceIso])) as Row[];
     return rows.map((r) => ({
       observedAt: r.observed_at, origin: r.origin, origins: String(r.origins).split(','), dest: r.dest, destName: r.dest_name,
       country: r.country, region: r.region, windowMonths: r.window_months, tripType: r.trip_type, departDate: r.depart_date,

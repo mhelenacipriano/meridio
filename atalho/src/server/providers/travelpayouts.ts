@@ -96,7 +96,7 @@ function toFare(r: Record<string, unknown>, q: DealsQuery, places: Map<string, P
   const origin = text(r.origin_airport);
   const dest = text(r.destination_airport) ?? text(r.destination);
   const departDate = text(r.departure_at)?.slice(0, 10);
-  const returnDate = text(r.return_at)?.slice(0, 10) ?? null;
+  const returnDate = q.tripType === 'one_way' ? null : text(r.return_at)?.slice(0, 10) ?? null;
   if (price == null || price <= 0 || !origin || !dest || !departDate || (q.tripType === 'round_trip' && !returnDate)) return null;
   if (returnDate) {
     const nights = (Date.parse(returnDate) - Date.parse(departDate)) / 864e5;

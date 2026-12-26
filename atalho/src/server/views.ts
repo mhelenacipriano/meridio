@@ -67,6 +67,7 @@ function checkedTrips(d: Discovery, f: FeedFilters, notice: string | null): Fare
     const c = d.store.candidate(deal.candidateId);
     if (!c || c.region !== f.region || c.departDate < today || c.windowMonths > f.window || !lasts(c, f.length)) continue;
     if (!notice && c.tripType !== f.trip) continue;
+    if (notice && c.tripType !== d.cfg.discoveryTripType) continue;
     const s = pickStrategy(deal, f.separateTickets);
     if (!s) continue;
     const from = s.legs[0].from;
@@ -87,12 +88,15 @@ function checkedTrips(d: Discovery, f: FeedFilters, notice: string | null): Fare
   return [...byTrip.values()].map((x) => x.row);
 }
 
+/** The trip type to list: the one asked for when there are fares of that kind. */
+const shownTrip = (d: Discovery, f: FeedFilters): TripType => ((d.tripTypes() as TripType[]).includes(f.trip) ? f.trip : d.cfg.discoveryTripType);
+
 /** Checked trips, plus every scanned fare that hasn't been checked, cheapest first. */
 function fareList(d: Discovery, f: FeedFilters, notice: string | null): FareRow[] {
   const checked = checkedTrips(d, f, notice);
   const done = (x: { code: string; departDate: string; returnDate: string | null; from: string | null; origins: string[] }) => checked.some((c) =>
     c.code === x.code && c.departDate === x.departDate && c.returnDate === x.returnDate && (x.from ? c.from === x.from : x.origins.includes(c.from!)));
-  const seen = listFares(d.cfg, d.store, d.clock(), f.region, { origins: f.airports === 'any' ? undefined : f.airports, window: f.window, length: f.length })
+  const seen = listFares(d.cfg, d.store, d.clock(), f.region, { origins: f.airports === 'any' ? undefined : f.airports, window: f.window, length: f.length, trip: shownTrip(d, f) })
     .filter((x) => !done(x));
   const countries = new Map(d.store.observationsSince(new Date(Date.parse(d.clock()) - 7 * 864e5).toISOString(), f.region).map((o) => [o.dest, o.country]));
   return [...checked, ...seen.map((x) => ({ ...x, country: countryName(countries.get(x.code) ?? null) || '', dealId: null, separateTickets: false }))]
@@ -102,8 +106,8 @@ function fareList(d: Discovery, f: FeedFilters, notice: string | null): FareRow[
 export function feed(d: Discovery, f: FeedFilters): FeedResponse & { notice: string | null } {
   const now = d.clock();
   const sel = f.airports === 'any' ? null : new Set(f.airports);
-  const discovered = new Set([d.cfg.discoveryTripType]);
-  const notice = discovered.has(f.trip as 'round_trip') ? null
+  const trip = shownTrip(d, f);
+  const notice = trip === f.trip ? null
     : f.trip === 'one_way' || f.trip === 'round_trip'
       ? `${f.trip === 'one_way' ? 'One-way' : 'Round-trip'} discovery is off; showing ${d.cfg.discoveryTripType.replace('_', '-')} deals.`
       : `${f.trip === 'open_jaw' ? 'Open-jaw' : 'Multi-city'} trips are quoted per deal (open a deal to price one). Showing round-trip deals.`;
@@ -119,8 +123,8 @@ export function feed(d: Discovery, f: FeedFilters): FeedResponse & { notice: str
   return {
     region: f.region,
     fares: fareList(d, f, notice),
-    gateways: cheapEntries(d.cfg, d.store, now, { region: f.region, origins: sel ? [...sel] : undefined, window: f.window, length: f.length }).map((g) => {
-      const deal = d.liveDealFor(g.code, f.window, answers(d, f.airports, f.length));
+    gateways: cheapEntries(d.cfg, d.store, now, { region: f.region, origins: sel ? [...sel] : undefined, window: f.window, length: f.length, trip }).map((g) => {
+      const deal = d.liveDealFor(g.code, f.window, answers(d, f.airports, f.length, trip));
       return { ...g, dealId: deal?.id ?? null, dealPrice: deal?.bestTotal ?? null };
     }),
     updatedAt: updated,
@@ -200,7 +204,8 @@ export function health(d: Discovery): HealthResponse {
     period: pb.period, dayOfPeriod: pb.dayOfPeriod, daysInPeriod: pb.days, totalCredits: total, spent: Math.round(spentAll), projectedRunOut: runOut,
     buckets,
     perf: {
-      airport: metrics(d.cfg, d.store, start, 'airport'),
+      // Airports only the free sources looked at would bury the ones searches are spent on.
+      airport: metrics(d.cfg, d.store, start, 'airport').filter((r) => r.credits > 0 || d.cfg.brAirports.some((a) => a.code === r.name && a.tier !== 'other')),
       region: metrics(d.cfg, d.store, start, 'region'),
       provider: metrics(d.cfg, d.store, start, 'provider'),
       window: metrics(d.cfg, d.store, start, 'window'),

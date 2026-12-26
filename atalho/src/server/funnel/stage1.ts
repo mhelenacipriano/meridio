@@ -5,7 +5,9 @@
 //   • google_flights_deals per departure airport (price-anomaly discovery)
 //   • the user's own airports are explored one at a time in the main regions,
 //     because explore doesn't say which airport of a group a fare leaves from
-//   • free sources (Aviasales) are asked about every airport on top
+//   • free sources (Aviasales) are asked about every airport on top, for round
+//     trips and for one-way fares, which only they are asked about. The smaller
+//     airports are covered this way only, so they cost no searches
 // Queries are ranked by expected value and run until each bucket's cycle
 // allowance is used. Fresh cached queries are skipped: no repeat spending.
 
@@ -47,6 +49,9 @@ export function enabledAirports(cfg: Config): string[] {
   return cfg.brAirports.filter((a) => a.enabled).map((a) => a.code);
 }
 
+/** The airports worth paid searches. */
+const coreAirports = (cfg: Config) => cfg.brAirports.filter((a) => a.enabled && a.tier !== 'other').map((a) => a.code);
+
 /** Split airports into explore groups, mixing hubs and regionals so every group has coverage. */
 export function departureGroups(cfg: Config, without: string[] = []): string[][] {
   const airports = cfg.brAirports.filter((a) => a.enabled && !without.includes(a.code));
@@ -87,7 +92,7 @@ export function planStage1(
       }
     }
   }
-  for (const a of enabledAirports(cfg)) {
+  for (const a of coreAirports(cfg)) {
     const y = yieldOf(a, null);
     plan.push({
       engine: 'deals', bucket: 'br_europe', region: null, origins: [a], windows: [...cfg.windows], score: 2.5 * y,
@@ -96,7 +101,10 @@ export function planStage1(
   }
   for (const provider of opts.freeProviders ?? []) {
     for (const a of enabledAirports(cfg)) {
-      plan.push({ engine: 'deals', bucket: 'br_europe', region: null, origins: [a], windows: [...cfg.windows], score: 0, provider, query: { origin: a, tripType: trip, currency: cfg.currency } });
+      // One-way fares cost nothing from these, so they're collected too.
+      for (const tripType of new Set([trip, 'one_way' as const])) {
+        plan.push({ engine: 'deals', bucket: 'br_europe', region: null, origins: [a], windows: [...cfg.windows], score: 0, provider, query: { origin: a, tripType, currency: cfg.currency } });
+      }
     }
   }
   return plan.sort((x, y) => y.score - x.score);
@@ -135,7 +143,6 @@ export async function runStage1(
   const shares = budget.shares(now);
   const out: Stage1Result = { observations: [], queries: 0, credits: 0, statuses: {}, skipped: { recent: 0, budget: 0 } };
   const errorsInARow: Record<string, number> = {};
-  const tripType: TripType = cfg.discoveryTripType;
 
   for (const p of plan) {
     const source = `${p.provider ?? ''}|${p.engine}`;
@@ -177,7 +184,7 @@ export async function runStage1(
 
     const rows: ObservationRow[] = [];
     for (const item of res.items) {
-      const row = toObservation(cfg, item, p, res.provider ?? 'unknown', tripType, now);
+      const row = toObservation(cfg, item, p, res.provider ?? 'unknown', p.query.tripType, now);
       if (row) rows.push(row);
     }
     // Saved as they arrive: a run takes minutes, and a restart must not lose what was paid for.

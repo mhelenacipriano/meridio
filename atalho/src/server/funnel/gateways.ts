@@ -1,7 +1,7 @@
 // European gateway intelligence: cheapest entry points into Europe, and
 // automatic promotion of frequently cheap airports into the monitored set.
 
-import type { FareRow, GatewayEntry, RegionId, WindowMonths } from '../../shared/types';
+import type { FareRow, GatewayEntry, RegionId, TripType, WindowMonths } from '../../shared/types';
 import type { Config } from '../config/load';
 import type { Store } from '../store/db';
 import { CACHED_FARE_HOURS, isCachedSource } from '../../shared/sources';
@@ -15,7 +15,7 @@ export const isFresh = (o: { provider: string; observedAt: string }, now: string
   !isCachedSource(o.provider) || Date.parse(now) - Date.parse(o.observedAt) <= CACHED_FARE_HOURS * 3600e3;
 
 /** `length` narrows what is shown, not what counts as the usual price. */
-export interface FareFilters { origins?: string[]; window?: WindowMonths; length?: TripLength }
+export interface FareFilters { origins?: string[]; window?: WindowMonths; length?: TripLength; trip?: TripType }
 
 /**
  * Fares to a region seen in the last week that can still be flown and match the
@@ -25,7 +25,9 @@ export interface FareFilters { origins?: string[]; window?: WindowMonths; length
 function currentFares(cfg: Config, store: Store, now: string, region: RegionId, opts: FareFilters) {
   const week = new Date(Date.parse(now) - 7 * 864e5).toISOString();
   const history = new Date(Date.parse(now) - cfg.baselines.lookbackDays * 864e5).toISOString();
-  const all = store.observationsSince(history, region).filter((o) => o.tripType === cfg.discoveryTripType);
+  // Older cached fares are only needed for last week's comparison.
+  const cachedSince = new Date(Date.parse(now) - 14 * 864e5).toISOString();
+  const all = store.observationsSince(history, region, cachedSince).filter((o) => o.tripType === (opts.trip ?? cfg.discoveryTripType));
   const fits = (o: { origin: string | null; origins: string[] }) => !opts.origins || opts.origins.some((x) => o.origin === x || (!o.origin && o.origins.includes(x)));
   const today = now.slice(0, 10);
   const current = all.filter((o) => o.observedAt >= week && o.departDate >= today && departsWithin(o.departDate, now, cfg.windows, opts.window) && fits(o) && isFresh(o, now));
@@ -49,6 +51,10 @@ function currentFares(cfg: Config, store: Store, now: string, region: RegionId, 
   };
   return { all, current, fits, week, usual, regional };
 }
+
+/** What a destination usually costs, by the same rule the lists use. */
+export const usualFare = (cfg: Config, store: Store, now: string, region: RegionId, dest: string, trip: TripType) =>
+  currentFares(cfg, store, now, region, { trip }).usual(dest);
 
 const knownFrom = (o: Seen) => o.origin ?? (o.origins.length === 1 ? o.origins[0] : null);
 /**
@@ -136,9 +142,9 @@ export function promoteGateways(cfg: Config, store: Store, now: string): string[
   const rows = store.db.prepare(
     `SELECT dest, dest_name, country, COUNT(DISTINCT substr(created_at, 1, 10)) AS days
        FROM candidates
-      WHERE region = 'europe' AND created_at >= ? AND baseline > 0 AND (1 - price / baseline) >= ?
+      WHERE region = 'europe' AND trip_type = ? AND created_at >= ? AND baseline > 0 AND (1 - price / baseline) >= ?
       GROUP BY dest`,
-  ).all(since, p.minPctBelow) as { dest: string; dest_name: string; country: string | null; days: number }[];
+  ).all(cfg.discoveryTripType, since, p.minPctBelow) as { dest: string; dest_name: string; country: string | null; days: number }[];
   const promoted: string[] = [];
   for (const r of rows) {
     if (known.has(r.dest) || r.days < p.minCheapHits) continue;

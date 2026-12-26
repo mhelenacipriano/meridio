@@ -16,6 +16,24 @@ import type {
   WindowMonths,
 } from '../../shared/types';
 
+/**
+ * The part of a fare_history insert that reads a price_observations row, used
+ * both by the trigger (p = 'NEW.') and to load what was already stored (p = '').
+ * A fare whose airport isn't known has no route, so it is left out.
+ */
+const historyColumns = (p: string) => {
+  const origin = `COALESCE(${p}origin, CASE WHEN instr(${p}origins, ',') = 0 THEN ${p}origins END)`;
+  const nights = `CAST(julianday(${p}return_date) - julianday(${p}depart_date) AS INTEGER)`;
+  return {
+    origin,
+    list: `substr(${p}observed_at, 1, 10), ${origin}, ${p}dest, ${p}region, ${p}trip_type, substr(${p}depart_date, 1, 7),
+      CASE WHEN ${p}return_date IS NULL THEN '' WHEN ${nights} <= 6 THEN '1-6' WHEN ${nights} <= 10 THEN '7-10' WHEN ${nights} <= 15 THEN '11-15' ELSE '16+' END,
+      ${p}provider, ${p}price, ${p}depart_date, ${p}return_date`,
+  };
+};
+const KEEP_LOWEST = `ON CONFLICT DO UPDATE SET price = excluded.price, depart_date = excluded.depart_date, return_date = excluded.return_date
+  WHERE excluded.price < fare_history.price`;
+
 const MIGRATIONS: string[] = [
   // 1 — initial schema
   `
@@ -180,6 +198,28 @@ const MIGRATIONS: string[] = [
   `,
   // 2 — the source's own link for a fare
   `ALTER TABLE price_observations ADD COLUMN link TEXT;`,
+  // 3 — price history: the lowest fare seen each day per route, travel month, length of stay and source
+  `
+  CREATE TABLE fare_history (
+    day TEXT NOT NULL,           -- when the price was seen (UTC)
+    origin TEXT NOT NULL,
+    dest TEXT NOT NULL,
+    region TEXT NOT NULL,
+    trip_type TEXT NOT NULL,
+    travel_month TEXT NOT NULL,  -- YYYY-MM of departure
+    stay TEXT NOT NULL,          -- nights: '1-6', '7-10', '11-15', '16+'; '' for one way
+    provider TEXT NOT NULL,
+    price REAL NOT NULL,
+    depart_date TEXT NOT NULL,   -- the trip that had that price
+    return_date TEXT,
+    PRIMARY KEY (origin, dest, trip_type, travel_month, stay, day, provider)
+  ) WITHOUT ROWID;
+  CREATE TRIGGER fare_history_record AFTER INSERT ON price_observations WHEN ${historyColumns('NEW.').origin} IS NOT NULL
+  BEGIN
+    INSERT INTO fare_history VALUES (${historyColumns('NEW.').list}) ${KEEP_LOWEST};
+  END;
+  INSERT INTO fare_history SELECT ${historyColumns('').list} FROM price_observations WHERE ${historyColumns('').origin} IS NOT NULL ${KEEP_LOWEST};
+  `,
 ];
 
 export interface SearchLogEntry {
@@ -327,6 +367,7 @@ export class Store {
       const observations = Number(this.db.prepare(`DELETE FROM price_observations WHERE ${MOCK}`).run().changes);
       this.db.prepare(`DELETE FROM credit_ledger WHERE search_id IN (SELECT id FROM search_log WHERE ${MOCK})`).run();
       const searches = Number(this.db.prepare(`DELETE FROM search_log WHERE ${MOCK}`).run().changes);
+      this.db.prepare(`DELETE FROM fare_history WHERE ${MOCK}`).run();
       this.db.prepare(`DELETE FROM query_cache WHERE ${MOCK}`).run();
       this.db.prepare(`DELETE FROM gaps WHERE ${MOCK}`).run();
       return { deals, candidates, observations, searches };
@@ -442,6 +483,12 @@ export class Store {
   }
 
   // ------------------------------------------------------------ observations
+  /** How much price history there is so far. */
+  historySummary(): { since: string | null; days: number; prices: number } {
+    const r = this.db.prepare('SELECT MIN(day) since, COUNT(DISTINCT day) days, COUNT(*) prices FROM fare_history').get() as Row;
+    return { since: r.since ?? null, days: Number(r.days), prices: Number(r.prices) };
+  }
+
   addObservations(rows: ObservationRow[]) {
     const st = this.db.prepare(`INSERT INTO price_observations (observed_at, origin, origins, dest, dest_name, country, region, window_months, trip_type, depart_date, return_date, price, typical, stops, duration_min, provider, engine, link)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);

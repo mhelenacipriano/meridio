@@ -298,6 +298,8 @@ export interface HealthResponse {
   perf: Record<'airport' | 'region' | 'provider' | 'window', PerfRow[]>;
   gaps: GapOut[];
   reallocations: { at: string; bucket: string; from: number; to: number; reason: string }[];
+  /** Daily lowest prices kept per route: first day, days covered and rows. */
+  history: { since: string | null; days: number; prices: number };
 }
 
 export interface UserPrefs {

@@ -1,3 +1,6 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse, SkyscannerCompare } from '../src/server/compare/skyscanner';
 import { departureGroups, planStage1 } from '../src/server/funnel/stage1';
@@ -294,5 +297,73 @@ describe('fares from the smaller airports', () => {
     };
     expect(await run(['REC'])).toBe(0);
     expect(await run(['CGH'])).toBeGreaterThan(0);
+  });
+});
+
+describe('price history', () => {
+  const row = (over: Partial<ObservationRow> = {}): ObservationRow => ({
+    observedAt: '2026-12-11T06:00:00.000Z', origin: 'REC', origins: ['REC'], dest: 'ORY', destName: 'Paris', country: 'FR', region: 'europe',
+    windowMonths: 3, tripType: 'round_trip', departDate: '2027-01-20', returnDate: '2027-01-30', price: 3100, typical: null, stops: 1,
+    durationMin: 700, provider: 'travelpayouts', engine: 'deals', link: null, ...over,
+  });
+  const history = (store: Store) => (store.db.prepare('SELECT * FROM fare_history ORDER BY day, trip_type, stay, price').all() as Record<string, unknown>[])
+    .map((h) => `${String(h.day).slice(8)} ${h.origin} ${h.travel_month} ${h.stay || '-'} ${h.provider} ${h.price} ${h.depart_date}`);
+
+  const rows = [
+    row(),
+    row({ price: 2900, departDate: '2027-01-22', returnDate: '2027-02-01', observedAt: '2026-12-11T12:00:00.000Z' }),
+    row({ price: 3500, observedAt: '2026-12-11T18:00:00.000Z' }),
+    row({ price: 2500, returnDate: '2027-01-24' }),
+    row({ price: 1200, returnDate: null, tripType: 'one_way' }),
+    row({ price: 4000, provider: 'serpapi', origin: null }),
+    row({ price: 100, origin: null, origins: ['REC', 'FOR'] }),
+    row({ observedAt: '2026-12-12T06:00:00.000Z' }),
+  ];
+  const expected = [
+    '11 REC 2027-01 1-6 travelpayouts 2500 2027-01-20',
+    '11 REC 2027-01 - travelpayouts 1200 2027-01-20',
+    '11 REC 2027-01 7-10 travelpayouts 2900 2027-01-22',
+    '11 REC 2027-01 7-10 serpapi 4000 2027-01-20',
+    '12 REC 2027-01 7-10 travelpayouts 3100 2027-01-20',
+  ];
+
+  it('keeps the lowest price a day per route, travel month, stay and source', () => {
+    const store = new Store(':memory:');
+    for (const r of rows) store.addObservations([r]);
+    expect(history(store).sort()).toEqual([...expected].sort());
+    expect(store.historySummary()).toEqual({ since: '2026-12-11', days: 2, prices: 5 });
+  });
+
+  it('starts with what was already stored when the database is upgraded', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'atalho-')), 'old.db');
+    const old = new Store(path);
+    old.addObservations(rows);
+    old.db.exec('DROP TRIGGER fare_history_record; DROP TABLE fare_history; DELETE FROM schema_migrations WHERE version = 3');
+    old.db.close();
+    expect(history(new Store(path)).sort()).toEqual([...expected].sort());
+  });
+
+  it('forgets demo prices with the rest of the demo data', () => {
+    const store = new Store(':memory:');
+    store.addObservations([row({ provider: 'mock' }), row()]);
+    store.purgeMockData();
+    expect(store.historySummary().prices).toBe(1);
+  });
+});
+
+describe('airports Aviasales has no flights for', () => {
+  const refusing = (flightable: boolean) => new TravelpayoutsProvider({
+    token: 'x', market: 'br', timeoutMs: 1000,
+    http: async (url) => url.includes('/data/en/airports') ? answer(200, [{ code: 'CAF', country_code: 'BR', name: 'Carauari', flightable }])
+      : url.includes('/data/en/cities') ? answer(200, []) : answer(400, { success: false }),
+  });
+
+  it('count as no fares, so they cannot stop the scan', async () => {
+    expect(await refusing(false).deals({ ...query, origin: 'CAF' })).toMatchObject({ status: 'empty', items: [] });
+    expect(await refusing(false).deals({ ...query, origin: 'BAZ' })).toMatchObject({ status: 'empty' });
+  });
+
+  it('still report a refusal about an airport it does fly from', async () => {
+    expect(await refusing(true).deals({ ...query, origin: 'CAF' })).toMatchObject({ status: 'error', message: 'Aviasales answered HTTP 400' });
   });
 });

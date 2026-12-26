@@ -8,7 +8,10 @@ export const plain = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu
 
 export function matchAirports(airports: Meta['airports'], query: string) {
   const q = plain(query.trim());
-  return airports.filter((a) => !q || plain(a.code).startsWith(q) || plain(a.city).includes(q));
+  if (!q) return airports;
+  // A code or a name that starts with what was typed comes before one that only contains it.
+  const rank = (a: Meta['airports'][number]) => (plain(a.code).startsWith(q) || plain(a.city).startsWith(q) ? 0 : 1);
+  return airports.filter((a) => plain(a.code).startsWith(q) || plain(a.city).includes(q)).sort((x, y) => rank(x) - rank(y));
 }
 
 interface Props {

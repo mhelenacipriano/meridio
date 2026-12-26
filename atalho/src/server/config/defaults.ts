@@ -3,12 +3,14 @@
 // Values marked "verify" come from the spec's seed lists and must be checked
 // against current schedules / provider docs before being relied on.
 
+import { OTHER_AIRPORTS } from './brAirports.other';
 import type { BucketId, RegionId, UserPrefs, WindowMonths } from '../../shared/types';
 
 export interface BrAirport {
   code: string;
   city: string;
-  tier: 'hub' | 'regional';
+  /** 'other' airports are covered by the free fare sources only, unless a user makes one their own. */
+  tier: 'hub' | 'regional' | 'other';
   enabled: boolean;
   /** Set to an ISO date once current international service has been checked. */
   serviceVerifiedOn: string | null;
@@ -64,6 +66,8 @@ export const defaults = {
     { code: 'POA', city: 'Porto Alegre', tier: 'regional', enabled: true, serviceVerifiedOn: null, internationalRoutes: ['LIS', 'PTY', 'EZE', 'MVD'], carriers: ['TP', 'CM', 'AR', 'G3'], positioningOrigin: false },
     { code: 'CWB', city: 'Curitiba', tier: 'regional', enabled: true, serviceVerifiedOn: null, internationalRoutes: ['PTY', 'EZE'], carriers: ['CM', 'AR'], positioningOrigin: false },
     { code: 'FLN', city: 'Florianópolis', tier: 'regional', enabled: true, serviceVerifiedOn: null, internationalRoutes: ['EZE', 'PTY'], carriers: ['AR', 'CM', 'G3'], positioningOrigin: false },
+    // Every other airport with scheduled flights, so it can be picked.
+    ...OTHER_AIRPORTS.map(([code, city]) => ({ code, city, tier: 'other', enabled: true, serviceVerifiedOn: null, internationalRoutes: [], carriers: [], positioningOrigin: false })),
   ] as BrAirport[],
 
   // ---------------------------------------------------------------- regions

@@ -3,7 +3,7 @@ import { parse, SkyscannerCompare } from '../src/server/compare/skyscanner';
 import { departureGroups, planStage1 } from '../src/server/funnel/stage1';
 import { TravelpayoutsProvider } from '../src/server/providers/travelpayouts';
 import type { HttpGet } from '../src/server/providers/types';
-import { Store } from '../src/server/store/db';
+import { Store, type ObservationRow } from '../src/server/store/db';
 import { feed } from '../src/server/views';
 import { makeDiscovery, testConfig } from './helpers';
 
@@ -62,7 +62,7 @@ describe('Aviasales fares', () => {
   });
 
   it('adds to discovery without using search credits, and only as a lead to confirm', async () => {
-    const free = aviasales([ticket, { ...ticket, origin_airport: 'CGH' }]);
+    const free = aviasales([ticket, { ...ticket, origin_airport: 'ZZZ' }]);
     const { d, store, clock } = makeDiscovery();
     const { d: withFree, store: s2 } = makeDiscovery({ clock });
     await d.runCycle();
@@ -73,7 +73,7 @@ describe('Aviasales fares', () => {
     expect(s2.searches('2000-01-01').reduce((n, s) => n + Number(s.credits), 0)).toBe(spent);
     const rows = s2.observationsSince('2000-01-01').filter((o) => o.provider === 'travelpayouts');
     expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every((o) => o.origin === 'REC' && o.link)).toBe(true); // CGH isn't one of our airports
+    expect(rows.every((o) => o.origin === 'REC' && o.link)).toBe(true); // ZZZ isn't a Brazilian airport
     const fares = feed(withFree, { region: 'europe', airports: ['REC'], window: 12, trip: 'round_trip', separateTickets: true }).fares;
     expect(fares.find((x) => x.code === 'ORY' && !x.dealId)).toMatchObject({ from: 'REC', cached: true, link: expect.stringContaining('aviasales.com') });
   });
@@ -187,5 +187,112 @@ describe('narrowing by trip length', () => {
     expect(store.candidate(store.deal((res as { dealId: string }).dealId)!.candidateId)!.returnDate).toBe('2027-02-03');
     // That checked 14-night trip doesn't answer for a one-week search.
     expect(at({ max: 7 }).gateways[0]).toMatchObject({ price: 3000, dealId: null });
+  });
+});
+
+describe('one-way fares', () => {
+  const free = () => aviasales([ticket, { ...ticket, destination: 'LIS', destination_airport: 'LIS', price: 1900 }]);
+  const withFree = () => {
+    const made = makeDiscovery();
+    const source = free();
+    (made.d.hub as unknown as { byId: Map<string, unknown> }).byId.set(source.id, source);
+    return made;
+  };
+  const filters = { region: 'europe' as const, airports: ['REC'], window: 12 as const, separateTickets: true };
+
+  it('has no return date, even if the source sends one', async () => {
+    const res = await aviasales([ticket]).deals({ ...query, tripType: 'one_way' });
+    expect(res.items).toEqual([expect.objectContaining({ returnDate: null, departDate: '2027-01-20' })]);
+  });
+
+  it('are listed apart from round trips and never cost a search by themselves', async () => {
+    const { d, store } = withFree();
+    await d.runCycle();
+    const oneWay = store.observationsSince('2000-01-01').filter((o) => o.tripType === 'one_way');
+    expect(oneWay.length).toBeGreaterThan(0);
+    expect(oneWay.every((o) => o.provider === 'travelpayouts' && o.returnDate === null)).toBe(true);
+    expect(store.db.prepare("SELECT COUNT(*) n FROM candidates WHERE trip_type = 'one_way'").get()).toMatchObject({ n: 0 });
+    const out = feed(d, { ...filters, trip: 'one_way' });
+    expect(out.notice).toBeNull();
+    expect(out.fares.length).toBeGreaterThan(0);
+    expect(out.fares.every((f) => f.tripType === 'one_way' && !f.returnDate)).toBe(true);
+    expect(feed(d, { ...filters, trip: 'round_trip' }).fares.every((f) => f.tripType === 'round_trip')).toBe(true);
+  });
+
+  it('are priced as one-way when someone asks', async () => {
+    const { d, store } = withFree();
+    await d.runCycle();
+    const r = await d.checkFare('ORY', ['REC'], undefined, { depart: '2027-01-20', ret: null }, undefined, 'one_way');
+    expect(r.state).toBe('deal');
+    const deal = store.deals('live').find((x) => x.id === (r as { dealId: string }).dealId)!;
+    expect(store.candidate(deal.candidateId)).toMatchObject({ tripType: 'one_way', returnDate: null });
+    expect(deal.comparison.returnDate).toBeUndefined();
+  });
+
+  it('are not offered without a source that has them', () => {
+    const { d } = makeDiscovery();
+    expect(d.tripTypes()).toEqual(['round_trip']);
+    expect(feed(d, { ...filters, trip: 'one_way' }).notice).toContain('One-way discovery is off');
+  });
+});
+
+describe('every Brazilian airport', () => {
+  const cfg = testConfig();
+  const plan = (own: string[]) => planStage1(cfg, '2026-12-11T12:00:00.000Z', () => 1, () => false, { ownAirports: own, freeProviders: ['travelpayouts'] });
+  const paid = (own: string[]) => plan(own).filter((p) => !p.provider).flatMap((p) => p.origins);
+
+  it('can be picked, and the smaller ones cost no searches', () => {
+    const codes = cfg.brAirports.map((a) => a.code);
+    expect(new Set(codes).size).toBe(codes.length);
+    for (const c of ['CGH', 'SDU', 'GYN', 'VIX', 'PIN']) expect(codes).toContain(c);
+    expect(paid([])).not.toContain('CGH');
+    const free = new Set(plan([]).filter((p) => p.provider).flatMap((p) => p.origins));
+    expect(cfg.brAirports.filter((a) => !free.has(a.code))).toEqual([]);
+  });
+
+  it('are searched on their own once someone picks them', () => {
+    expect(paid(['CGH'])).toContain('CGH');
+    expect(paid(['CGH'])).not.toContain('SDU');
+  });
+});
+
+describe('keeping the fare history small', () => {
+  const row = (over: Partial<ObservationRow> = {}): ObservationRow => ({
+    observedAt: '2026-12-11T06:00:00.000Z', origin: 'REC', origins: ['REC'], dest: 'ORY', destName: 'Paris', country: 'FR', region: 'europe',
+    windowMonths: 3, tripType: 'round_trip', departDate: '2027-01-20', returnDate: '2027-01-30', price: 3100, typical: null, stops: 1,
+    durationMin: 700, provider: 'travelpayouts', engine: 'deals', link: null, ...over,
+  });
+
+  it('keeps one row a day for a cached fare that repeats', () => {
+    const store = new Store(':memory:');
+    store.addObservations([row()]);
+    store.addObservations([row({ observedAt: '2026-12-11T12:00:00.000Z' })]);
+    store.addObservations([row({ observedAt: '2026-12-11T12:00:00.000Z', price: 3000 }), row({ observedAt: '2026-12-12T06:00:00.000Z' })]);
+    store.addObservations([row({ returnDate: null, tripType: 'one_way' }), row({ returnDate: null, tripType: 'one_way' })]);
+    expect(store.observationsSince('2000-01-01').map((o) => `${o.tripType} ${o.observedAt.slice(8, 13)} ${o.price}`).sort())
+      .toEqual(['one_way 11T06 3100', 'round_trip 11T12 3000', 'round_trip 11T12 3100', 'round_trip 12T06 3100']);
+  });
+
+  it('leaves old cached rows out of what the lists load, without deleting them', () => {
+    const store = new Store(':memory:');
+    store.addObservations([row({ observedAt: '2026-11-01T06:00:00.000Z' }), row({ observedAt: '2026-11-01T06:00:00.000Z', provider: 'mock' })]);
+    expect(store.observationsSince('2026-10-01', 'europe', '2026-12-01').map((o) => o.provider)).toEqual(['mock']);
+    expect(store.observationsSince('2026-10-01')).toHaveLength(2);
+  });
+});
+
+describe('fares from the smaller airports', () => {
+  it('are listed but never cost a paid check unless the airport is yours', async () => {
+    const run = async (own: string[]) => {
+      const { d, store } = makeDiscovery();
+      const source = aviasales([{ ...ticket, origin_airport: 'CGH', price: 300 }]);
+      (d.hub as unknown as { byId: Map<string, unknown> }).byId.set(source.id, source);
+      store.setPrefs({ ...d.prefs(), homeAirports: own });
+      await d.runCycle();
+      expect(store.observationsSince('2000-01-01').some((o) => o.origin === 'CGH')).toBe(true);
+      return Number((store.db.prepare("SELECT COUNT(*) n FROM candidates WHERE origin = 'CGH'").get() as { n: number }).n);
+    };
+    expect(await run(['REC'])).toBe(0);
+    expect(await run(['CGH'])).toBeGreaterThan(0);
   });
 });

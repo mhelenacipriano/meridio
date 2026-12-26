@@ -4,7 +4,7 @@ import type { DealCard } from '../../shared/types';
 import { api } from '../client';
 import { usualOf } from '../fares';
 import { brl, dur } from '../format';
-import { city, country, range, t, tx } from '../i18n';
+import { city, count, country, range, t, tx } from '../i18n';
 import { Arrow, Saving, Was } from '../ui';
 
 const KEY = 'atalho.saved.v1';
@@ -24,7 +24,7 @@ function Row({ d, minPctBelow }: { d: DealCard; minPctBelow: number }) {
     <li>
       <a className="fare" href={`#/deal/${d.id}`}>
         <span className="fare-dest"><strong>{city(d.city)}</strong><span>{[country(d.country), d.code, ...notes].join(' · ')}</span></span>
-        <span className="fare-dates">{range(d.departDate, d.returnDate)}{d.returnDate && <small>{t('{n} nights', { n: nightsBetween(d.departDate, d.returnDate) })}</small>}</span>
+        <span className="fare-dates">{range(d.departDate, d.returnDate)}{d.returnDate && <small>{count(nightsBetween(d.departDate, d.returnDate), '{n} night', '{n} nights')}</small>}{!d.returnDate && <small>{t('One way')}</small>}</span>
         <span className="fare-from">{d.from}</span>
         <span className="fare-flight">{[d.selfTransfer ? t('Separate tickets') : tx(d.stops), d.durationMin ? dur(d.durationMin) : null].filter(Boolean).join(' · ')}<small>{d.route}</small></span>
         <span className="fare-vs"><Saving price={d.price} baseline={d.typical} usual={usual} red={1 - d.price / d.typical >= minPctBelow} /></span>

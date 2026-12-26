@@ -3,13 +3,14 @@
 //   Stage 2 filtering → gateway promotion → Stage 3 detail (promoted only) →
 //   Stage 4 total-trip comparison, scoring, notification.
 
-import type { BucketId, RegionId, UserPrefs, WindowMonths } from '../shared/types';
+import { isCachedSource } from '../shared/sources';
+import type { BucketId, RegionId, TripType, UserPrefs, WindowMonths } from '../shared/types';
 import { Budget, periodBounds, type BucketStats } from './budget/allocator';
 import type { Config } from './config/load';
 import { detectAndRecover } from './coverage/gaps';
 import { yieldLookup } from './coverage/metrics';
 import { departsWithin, isExceptional } from './funnel/baseline';
-import { promoteGateways } from './funnel/gateways';
+import { promoteGateways, usualFare } from './funnel/gateways';
 import { enabledAirports, planStage1, runStage1, toObservation, type Stage1Result } from './funnel/stage1';
 import { runStage2, toCandidate } from './funnel/stage2';
 import { runStage3 } from './funnel/stage3';
@@ -39,11 +40,11 @@ export type CheckFareResult =
 export interface TripDates { depart: string; ret: string | null }
 
 /** Whether a checked trip leaves from one of the wanted airports and is the wanted length. */
-export function answers(d: Discovery, airports: string[] | 'any', length?: TripLength): (deal: DealRow) => boolean {
+export function answers(d: Discovery, airports: string[] | 'any', length?: TripLength, trip: TripType = d.cfg.discoveryTripType): (deal: DealRow) => boolean {
   return (deal) => {
     const c = d.store.candidate(deal.candidateId);
     const from = (deal.comparison.strategies.find((s) => s.best) ?? deal.comparison.strategies[0])?.legs[0]?.from;
-    return !!c && lasts(c, length) && (airports === 'any' || (!!from && airports.includes(from)));
+    return !!c && c.tripType === trip && lasts(c, length) && (airports === 'any' || (!!from && airports.includes(from)));
   };
 }
 
@@ -63,6 +64,12 @@ export class Discovery {
     this.budget = new Budget(cfg, store);
     this.hub = new ProviderHub(providers, cfg, store, this.budget, clock);
     store.ensureSeedGateways(cfg.gateways);
+  }
+
+  /** Trip types with fares to list: what paid searches cover, plus one-way when a free source can supply it. */
+  tripTypes(): ('round_trip' | 'one_way')[] {
+    const paid = this.cfg.discoveryTripType;
+    return paid === 'round_trip' && this.hub.freeProviders('deals').length ? [paid, 'one_way'] : [paid];
   }
 
   prefs(): UserPrefs {
@@ -102,7 +109,12 @@ export class Discovery {
 
     // Stage 2 (no credits).
     const monitored = new Set(this.store.gateways().map((g) => g.code));
-    const s2 = runStage2(cfg, this.store, [...s1.observations, ...gaps.recovered, ...this.unevaluated(start)], prefs, start, this.clock(), monitored);
+    // One-way fares are only checked when someone asks: none of them may spend searches here.
+    const scanned = s1.observations.filter((o) => o.tripType === cfg.discoveryTripType);
+    // Nor on fares from the smaller airports, unless the user made one their own.
+    const worth = new Set(cfg.brAirports.filter((a) => a.tier !== 'other' || prefs.homeAirports.includes(a.code)).map((a) => a.code));
+    const leads = [...scanned, ...gaps.recovered, ...this.unevaluated(start)].filter((o) => !o.origin || worth.has(o.origin));
+    const s2 = runStage2(cfg, this.store, leads, prefs, start, this.clock(), monitored);
     const promotedGateways = promoteGateways(cfg, this.store, this.clock());
 
     // Stage 3 + 4, only for promoted candidates.
@@ -140,8 +152,10 @@ export class Discovery {
     const trip = this.cfg.discoveryTripType;
     for (const c of this.store.cachedDiscovery(since)) {
       for (const item of c.items as FareObservation[]) {
-        const f = trip === 'round_trip' && !item.returnDate ? { ...item, returnDate: addDays(item.departDate, 7) } : item;
-        const row = toObservation(this.cfg, f, c, c.provider, trip, c.at);
+        // A cached source's fare with no return date was asked for as one-way.
+        const oneWay = isCachedSource(c.provider) && !item.returnDate;
+        const f = !oneWay && trip === 'round_trip' && !item.returnDate ? { ...item, returnDate: addDays(item.departDate, 7) } : item;
+        const row = toObservation(this.cfg, f, c, c.provider, oneWay ? 'one_way' : trip, c.at);
         if (row && !have.has(key(row))) { have.add(key(row)); rows.push(row); }
       }
     }
@@ -198,21 +212,21 @@ export class Discovery {
    * charged to its bucket like any other detail search. One check per
    * destination at a time.
    */
-  checkFare(dest: string, airports: string[] | 'any', window?: WindowMonths, dates?: TripDates, length?: TripLength): Promise<CheckFareResult> {
-    const key = `${dest}|${window ?? ''}|${airports}|${dates ? `${dates.depart}|${dates.ret}` : `${length?.min ?? ''}-${length?.max ?? ''}`}`;
+  checkFare(dest: string, airports: string[] | 'any', window?: WindowMonths, dates?: TripDates, length?: TripLength, trip: TripType = this.cfg.discoveryTripType): Promise<CheckFareResult> {
+    const key = `${trip}|${dest}|${window ?? ''}|${airports}|${dates ? `${dates.depart}|${dates.ret}` : `${length?.min ?? ''}-${length?.max ?? ''}`}`;
     const running = this.checking.get(key);
     if (running) return running;
-    const p = this.runCheckFare(dest, airports, window, dates, length).finally(() => this.checking.delete(key));
+    const p = this.runCheckFare(dest, airports, window, dates, length, trip).finally(() => this.checking.delete(key));
     this.checking.set(key, p);
     return p;
   }
 
-  private async runCheckFare(dest: string, airports: string[] | 'any', window?: WindowMonths, dates?: TripDates, length?: TripLength): Promise<CheckFareResult> {
+  private async runCheckFare(dest: string, airports: string[] | 'any', window: WindowMonths | undefined, dates: TripDates | undefined, length: TripLength | undefined, trip: TripType): Promise<CheckFareResult> {
     const fits = (o: { origin: string | null; origins: string[] }) => airports === 'any' || airports.some((x) => o.origin === x || (!o.origin && o.origins.includes(x)));
     const sameDates = (t: { departDate: string; returnDate: string | null }) => !dates || (t.departDate === dates.depart && t.returnDate === dates.ret);
     // Exact dates say more than a length does.
     const wanted = dates ? undefined : length;
-    const leavesFrom = answers(this, airports, wanted);
+    const leavesFrom = answers(this, airports, wanted, trip);
     // With exact dates, only a checked trip for those dates will do.
     const existing = dates
       ? this.store.deals('live').find((x) => {
@@ -225,12 +239,17 @@ export class Discovery {
     const today = now.slice(0, 10);
     const since = new Date(Date.parse(now) - 7 * 864e5).toISOString();
     const seen = this.store.observationsSince(since)
-      .filter((o) => o.dest === dest && o.tripType === this.cfg.discoveryTripType && o.departDate >= today && sameDates(o) && isFresh(o, now)
+      .filter((o) => o.dest === dest && o.tripType === trip && o.departDate >= today && sameDates(o) && isFresh(o, now)
         && departsWithin(o.departDate, now, this.cfg.windows, window) && fits(o) && lasts(o, wanted));
     if (!seen.length) return { state: 'unavailable', message: 'This fare is no longer in our recent scans. Try another one.' };
     const o = seen.reduce((a, b) => (b.price < a.price ? b : a));
     const prefs = this.prefs();
     const { c } = toCandidate(this.cfg, this.store, o, prefs, new Set(this.store.gateways().map((g) => g.code)), now, now, '|check');
+    // With no history of its own, compare with what the list showed, not a configured guess.
+    if (trip !== this.cfg.discoveryTripType && c.baselineSource === 'seed') {
+      const usual = usualFare(this.cfg, this.store, now, o.region, dest, trip);
+      Object.assign(c, { baseline: usual.baseline, baselineSource: 'regional_median' });
+    }
     c.status = 'promoted';
     c.reason = 'checked on request';
     this.store.upsertCandidate(c);

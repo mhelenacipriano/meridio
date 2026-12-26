@@ -139,7 +139,8 @@ describe('acceptance', () => {
     const { d, cfg } = makeDiscovery({ providers: [mock] });
     await d.runCycle();
     const searched = new Set(mock.calls.flatMap((c) => (c.q as { origins?: string[]; origin?: string }).origins ?? [(c.q as { origin: string }).origin]));
-    for (const a of cfg.brAirports.filter((x) => x.enabled)) expect(searched.has(a.code)).toBe(true);
+    // The smaller airports are covered by the free sources only (see sources.test.ts).
+    for (const a of cfg.brAirports.filter((x) => x.enabled && x.tier !== 'other')) expect(searched.has(a.code)).toBe(true);
     expect(cfg.brAirports.some((a) => a.tier === 'regional' && searched.has(a.code))).toBe(true);
     // Every explore group mixes in at least one airport of each tier where possible.
     expect(departureGroups(cfg).every((g) => g.length <= cfg.funnel.exploreDepartureGroupSize)).toBe(true);

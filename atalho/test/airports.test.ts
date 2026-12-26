@@ -16,3 +16,10 @@ describe('airport search', () => {
     expect(matchAirports(airports, 'xyz')).toEqual([]);
   });
 });
+
+describe('airport search order', () => {
+  it('puts names that start with the text first', () => {
+    const list = ['Cabo Frio', 'Rio–Santos Dumont'].map((city, i) => ({ code: ['CFB', 'SDU'][i], city, tier: 'other' as const }));
+    expect(matchAirports(list, 'rio').map((a) => a.code)).toEqual(['SDU', 'CFB']);
+  });
+});

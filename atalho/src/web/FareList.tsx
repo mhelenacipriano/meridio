@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { nightsBetween } from '../shared/dates';
-import type { CompareResponse, FareRow, WindowMonths } from '../shared/types';
+import type { CompareResponse, FareRow, TripType, WindowMonths } from '../shared/types';
 import { api } from './client';
 import { byDestination, filterFares, flightOrigins, isDeal, NO_FILTER, usualOf, type FareListFilter, type FareSort } from './fares';
 import { ago, brl, dur, flightsLink } from './format';
@@ -14,7 +14,7 @@ const flight = (f: FareRow) => [
   f.durationMin ? dur(f.durationMin) : null,
 ].filter(Boolean).join(' · ') || '—';
 
-interface Context { region: string; minPctBelow: number; airports: string[] | 'any'; window: WindowMonths; compare: boolean }
+interface Context { trip: TripType; region: string; minPctBelow: number; airports: string[] | 'any'; window: WindowMonths; compare: boolean }
 
 type Lookup = { kind: 'loading' } | { kind: 'done'; answer: CompareResponse };
 
@@ -64,7 +64,7 @@ function FareLine({ f, city: name, minPctBelow, airports, window: months, compar
   const check = async () => {
     setState({ kind: 'checking' });
     try {
-      const r = await api.checkFare(f.code, f.from ? [f.from] : airports, months, f);
+      const r = await api.checkFare(f.code, f.from ? [f.from] : airports, months, f, undefined, f.tripType);
       if (r.state === 'deal') location.hash = `#/deal/${r.dealId}`;
       else setState({ kind: 'error', message: r.message });
     } catch (e) {
@@ -78,7 +78,7 @@ function FareLine({ f, city: name, minPctBelow, airports, window: months, compar
         <strong>{f.from ?? f.origins.join(' / ')}</strong>
         {!f.from && <small>{t("One of these; our scan didn't say which")}</small>}
       </span>
-      <span className="line-when">{dates}<small>{[f.returnDate && t('{n} nights', { n: nightsBetween(f.departDate, f.returnDate) }), flight(f)].filter(Boolean).join(' · ')}</small></span>
+      <span className="line-when">{dates}<small>{[f.returnDate && count(nightsBetween(f.departDate, f.returnDate), '{n} night', '{n} nights'), flight(f)].filter(Boolean).join(' · ')}</small></span>
       <span className="line-seen">{f.dealId ? t('checked {x}', { x: ago(f.seenAt) }) : f.cached ? t('Aviasales cache, up to 2 days old: confirm it') : t('seen {x}', { x: ago(f.seenAt) })}<small>{t(f.dealId ? 'total' : f.tripType === 'one_way' ? 'one-way' : 'round trip')}</small></span>
       <span className="line-actions">
         {f.dealId
@@ -153,7 +153,7 @@ export function FareList({ fares, ...ctx }: { fares: FareRow[] } & Context) {
       ) : (
         <div className="fares">
           <div className="fare fare-head" aria-hidden>
-            <span>{t('Destination')}</span><span>{t('Dates')}</span><span>{t('From')}</span><span>{t('Flight')}</span><span>{t('You save')}</span><span className="fare-price">{t('Round trip')}</span><span />
+            <span>{t('Destination')}</span><span>{t('Dates')}</span><span>{t('From')}</span><span>{t('Flight')}</span><span>{t('You save')}</span><span className="fare-price">{t(ctx.trip === 'one_way' ? 'One way' : 'Round trip')}</span><span />
           </div>
           <ul>
             {groups.slice(0, shown).map(({ code, fares: inGroup }) => {
@@ -164,7 +164,7 @@ export function FareList({ fares, ...ctx }: { fares: FareRow[] } & Context) {
                 <li key={code} data-open={expanded}>
                   <button className="fare" onClick={() => toggle(code)} aria-expanded={expanded} aria-controls={`fares-${code}`}>
                     <span className="fare-dest"><strong>{city(f.city)}</strong><span>{[country(f.country), code, inGroup.length > 1 && count(inGroup.length, '{n} fare', '{n} fares')].filter(Boolean).join(' · ')}</span></span>
-                    <span className="fare-dates">{range(f.departDate, f.returnDate)}{f.returnDate && <small>{t('{n} nights', { n: nightsBetween(f.departDate, f.returnDate) })}</small>}</span>
+                    <span className="fare-dates">{range(f.departDate, f.returnDate)}{f.returnDate && <small>{count(nightsBetween(f.departDate, f.returnDate), '{n} night', '{n} nights')}</small>}</span>
                     <span className="fare-from">{f.from ?? f.origins.join('/')}</span>
                     <span className="fare-flight">{flight(f)}</span>
                     <Versus f={f} minPctBelow={minPctBelow} />

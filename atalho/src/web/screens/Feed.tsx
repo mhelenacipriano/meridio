@@ -14,15 +14,23 @@ const period = (w: number) => count(w, 'in the next month', 'in the next {n} mon
 const KEY = 'atalho.filters.v2';
 const tripLabel = (t: TripType) => (t === 'one_way' ? 'one-way' : 'round-trip');
 
-/** Trip lengths to choose from, in nights. */
-const LENGTHS: { id: string; label: string; nights: TripLength }[] = [
-  { id: 'any', label: 'Any', nights: {} },
-  { id: 'short', label: 'Up to 6', nights: { max: 6 } },
-  { id: 'week', label: '7–10', nights: { min: 7, max: 10 } },
-  { id: 'fortnight', label: '11–15', nights: { min: 11, max: 15 } },
-  { id: 'long', label: '16+', nights: { min: 16 } },
-];
-const lengthId = (n?: TripLength) => LENGTHS.find((l) => l.nights.min === n?.min && l.nights.max === n?.max)?.id ?? 'any';
+/** Nights away to choose from: any, exactly 1 to 15, or more than that. */
+const EXACT_NIGHTS = Array.from({ length: 15 }, (_, i) => i + 1);
+const nightsId = (n?: TripLength) => (n?.min && n.min === n.max && n.min <= 15 ? String(n.min) : n?.min === 16 && !n.max ? '15+' : '');
+const nightsOf = (id: string): TripLength => (id === '15+' ? { min: 16 } : id ? { min: Number(id), max: Number(id) } : {});
+
+function Nights({ value, onChange }: { value?: TripLength; onChange: (n: TripLength) => void }) {
+  return (
+    <div className="fgroup">
+      <label className="filter-label" htmlFor="nights">{t('Nights away')}</label>
+      <select id="nights" className="filter-select" value={nightsId(value)} onChange={(e) => onChange(nightsOf(e.target.value))}>
+        <option value="">{t('Any')}</option>
+        {EXACT_NIGHTS.map((n) => <option key={n} value={n}>{count(n, '{n} night', '{n} nights')}</option>)}
+        <option value="15+">{t('15+ nights')}</option>
+      </select>
+    </div>
+  );
+}
 
 function Seg<T extends string | number>({ label, value, options, onChange, hint }: { label: string; value: T; options: { id: T; label: string; name?: string }[]; onChange: (v: T) => void; hint?: string }) {
   const id = `seg-${label.replace(/\W+/g, '-').toLowerCase()}`;
@@ -54,7 +62,7 @@ function FareSheet({ g, usual, red, airports, window: months, nights, onClose }:
     if (!g) return;
     setState({ kind: 'checking' });
     try {
-      const r = await api.checkFare(g.code, airports, months, undefined, nights);
+      const r = await api.checkFare(g.code, airports, months, undefined, nights, g.tripType);
       if (r.state === 'deal') { ref.current?.close(); location.hash = `#/deal/${r.dealId}`; }
       else setState({ kind: 'error', message: r.message });
     } catch (e) {
@@ -173,7 +181,9 @@ export function FeedScreen() {
       setMeta(m);
       const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as FeedQuery | null;
       const initial = saved ?? { region: 'europe', airports: p.anyBrazilianAirport ? 'any' : p.homeAirports, window: p.windowMonths, trip: p.tripType, sep: p.includeSeparateTickets };
-      initial.trip = m.tripType; // discovery only searches this one
+      if (!(m.tripTypes ?? [m.tripType]).some((x) => x === initial.trip)) initial.trip = m.tripType;
+      // A range saved by an earlier version has no entry in the list.
+      initial.nights = initial.trip === 'one_way' ? {} : nightsOf(nightsId(initial.nights));
       setMine(initial.airports === 'any' ? (p.homeAirports.length ? p.homeAirports : ['GRU']) : initial.airports);
       setQ(initial);
     }).catch((e) => setError(String(e.message ?? e)));
@@ -209,9 +219,8 @@ export function FeedScreen() {
     set({ airports: next });
   };
   const fromText = any ? t('Any Brazilian airport') : mine.join(', ');
-  const tripName = t(meta.tripType === 'one_way' ? 'One-way' : 'Round-trip');
-  const lengthText = q.nights?.min && q.nights.max ? t('{n} nights', { n: q.nights.min === q.nights.max ? q.nights.min : `${q.nights.min}–${q.nights.max}` })
-    : q.nights?.min ? t('{n} nights', { n: `${q.nights.min}+` }) : q.nights?.max ? t('up to {n} nights', { n: q.nights.max }) : null;
+  const lengthText = nightsId(q.nights) === '15+' ? t('15+ nights') : q.nights?.min ? count(q.nights.min, '{n} night', '{n} nights') : null;
+  const tripName = t(q.trip === 'one_way' ? 'One-way' : 'Round-trip');
   const summary = `${fromText} · ${winLabel(q.window)} · ${tripName}${lengthText ? ` · ${lengthText}` : ''}`;
   const scope = `${any ? t('Brazil') : mine.join(', ')} → ${regionName} ${period(q.window)}`;
   const n = feed?.fares.length ?? 0;
@@ -263,12 +272,16 @@ export function FeedScreen() {
               onMine={() => set({ airports: mine })} onAny={() => set({ airports: 'any' })} onToggle={toggle} />
           </div>
           <Seg label={t('Leaving within (months)')} value={q.window} options={meta.windows.map((w) => ({ id: w, label: String(w), name: winLabel(w) }))} onChange={(w) => set({ window: w as WindowMonths })} />
-          {meta.tripType === 'one_way' ? (
+          {(meta.tripTypes?.length ?? 0) > 1 ? (
+            <Seg label={t('Trip')} value={q.trip} options={[{ id: 'round_trip' as TripType, label: t('Round trip') }, { id: 'one_way' as TripType, label: t('One way') }]}
+              onChange={(v) => set({ trip: v, nights: {} })} />
+          ) : (
             <div className="fgroup">
               <span className="filter-label">{t('Trip')}</span>
               <span className="filter-fixed">{tripName}</span>
             </div>
-          ) : <Seg label={t('Nights away')} value={lengthId(q.nights)} options={LENGTHS.map((l) => ({ ...l, label: t(l.label) }))} onChange={(id) => set({ nights: LENGTHS.find((l) => l.id === id)!.nights })} />}
+          )}
+          {q.trip === 'round_trip' && <Nights value={q.nights} onChange={(nights) => set({ nights })} />}
           <Seg label={t('Separate tickets')} value={q.sep ? 'yes' : 'no'} options={[{ id: 'yes', label: t('Included') }, { id: 'no', label: t('No') }]}
             onChange={(v) => set({ sep: v === 'yes' })} hint={t('Often cheaper; you handle the connections')} />
         </div>
@@ -292,13 +305,13 @@ export function FeedScreen() {
             </div>
             {n > 0 && <p className="key">{q.region === 'brazil_domestic' ? t("Crossed-out prices are the usual price for that route. Where we don't have one yet, we compare with the average for trips within Brazil.") : t("Crossed-out prices are the usual price for that route. Where we don't have one yet, we compare with the average for {region}.", { region: regionName })}</p>}
             {feed.notice && <div className="notice" role="status">{tx(feed.notice)}</div>}
-            {n > 0 && <FareList key={q.region} fares={feed.fares} region={regionName} minPctBelow={meta.minPctBelow} airports={q.airports} window={q.window} compare={meta.compare} />}
+            {n > 0 && <FareList key={`${q.region}-${q.trip}`} trip={q.trip} fares={feed.fares} region={regionName} minPctBelow={meta.minPctBelow} airports={q.airports} window={q.window} compare={meta.compare} />}
             {n === 0 && (feed.coverage.status === 'empty' || feed.coverage.status === 'error' || feed.coverage.status === 'unknown') && (
               <div className="quiet">
                 <h3>{t("We couldn't get results for this route right now")}</h3>
                 <p>{t("Our current source didn't return fares for {scope}. This is usually a gap on our side, not a lack of flights. Fares almost certainly exist.", { scope })}</p>
                 <div className="row">
-                  <button className="btn btn-primary" disabled={retrying || feed.coverage.alternativeProviders === 0} onClick={retry}>{t(retrying ? 'Trying another source…' : 'Try another source')}</button>
+                  {q.trip === meta.tripType && <button className="btn btn-primary" disabled={retrying || feed.coverage.alternativeProviders === 0} onClick={retry}>{t(retrying ? 'Trying another source…' : 'Try another source')}</button>}
                   {!any && <button className="btn btn-secondary" onClick={() => set({ airports: 'any' })}>{t('Search from any Brazilian airport')}</button>}
                 </div>
                 <span className="small">
